@@ -38,6 +38,9 @@ def check_alpha_vantage() -> str:
     d = _get_json(f"https://www.alphavantage.co/query?{q}")
     if "quarterlyEarnings" in d:
         return f"OK: MSFT has {len(d['quarterlyEarnings'])} quarters of earnings history"
+    msg = d.get("Information") or d.get("Note") or ""
+    if "rate limit" in msg.lower():
+        return "LIMIT: key recognised, but today's 25 calls are already used; resets daily"
     return "FAIL: " + (d.get("Note") or d.get("Information") or d.get("Error Message") or "unexpected reply")[:120]
 
 
