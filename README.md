@@ -9,7 +9,7 @@ Every trading day, four engines look at each holding and answer one question:
 
 | Engine | Looks at | Status |
 |---|---|---|
-| quant | price and volume patterns (Qlib + LightGBM) | not built |
+| quant | price and volume patterns (Qlib + LightGBM) | v0.1 rough |
 | fundamental | company accounts and analyst estimates | not built |
 | macro | rates, inflation, oil, the dollar, market fear | not built |
 | news | news stories, read by AI into a fixed form | not built |

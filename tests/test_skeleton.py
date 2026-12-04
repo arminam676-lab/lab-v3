@@ -20,8 +20,9 @@ def test_every_holding_gets_one_row_per_engine(tmp_path):
     path = run(DAY, out_dir=tmp_path)
     rows = list(csv.DictReader(open(path)))
     assert len(rows) == 28 * len(ENGINES)
-    # skeleton engines must never invent a score
-    assert all(r["status"] == "NOT_BUILT" and r["prob_beat_spy_20d"] == "" for r in rows)
+    # an engine without data or not yet built must never invent a score
+    assert all(r["prob_beat_spy_20d"] == "" for r in rows if r["status"] != "OK")
+    assert all(r["status"] == "NOT_BUILT" for r in rows if r["engine"] in ("fundamental", "macro", "news"))
 
 
 def test_rerun_same_day_does_not_duplicate(tmp_path):

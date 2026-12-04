@@ -1,0 +1,94 @@
+"""Quant engine tests on made-up prices shaped exactly like the Sheet's HISTORY tab."""
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from lab.data.history import parse_history
+from lab.engines.quant import QuantEngine
+from lab.schema import validate_rows
+
+HOLD = [
+    {"ticker": "AAA", "price_ticker": "AAA", "currency": "USD"},
+    {"ticker": "BBB", "price_ticker": "BBB", "currency": "USD"},
+    {"ticker": "CCC", "price_ticker": "CCC", "currency": "USD"},
+    {"ticker": "DDD", "price_ticker": "DDD", "currency": "USD"},
+    {"ticker": "RR.L", "price_ticker": "LON:RR", "currency": "GBX"},
+    {"ticker": "ETH", "price_ticker": "CURRENCY:ETHUSD", "currency": "USD"},
+    {"ticker": "ANT", "price_ticker": "", "currency": "USD"},
+]
+
+
+def fake_history_grid(n_days=500, seed=1):
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2024-12-02", periods=n_days)
+    serials = [(d.date() - date(1899, 12, 30)).days + 0.667 for d in days]
+    blocks, names = [], ["SPY", "AAA", "BBB", "CCC", "DDD", "LON:RR"]
+    for _ in names:
+        close = 100 * np.exp(np.cumsum(rng.normal(0, 0.015, n_days)))
+        op = close * (1 + rng.normal(0, 0.003, n_days))
+        hi, lo = np.maximum(op, close) * 1.005, np.minimum(op, close) * 0.995
+        vol = rng.integers(1e5, 1e6, n_days)
+        blocks.append(list(zip(serials, op, hi, lo, close, vol)))
+    eth = 3000 * np.exp(np.cumsum(rng.normal(0, 0.03, n_days)))
+    fx = 1.27 + np.cumsum(rng.normal(0, 0.002, n_days))
+    head1 = sum([[n, "", "", "", "", ""] for n in names], []) + ["CURRENCY:ETHUSD", "", "", "CURRENCY:GBPUSD", ""]
+    head2 = ["Date", "Open", "High", "Low", "Close", "Volume"] * len(names) + ["Date", "Close", "", "Date", "Close"]
+    rows = [head1, head2]
+    for i in range(n_days):
+        r = []
+        for b in blocks:
+            r += list(b[i])
+        r += [serials[i], eth[i], "", serials[i], fx[i]]
+        rows.append(r)
+    return rows, days
+
+
+def test_parse_history_reads_blocks():
+    grid, days = fake_history_grid(n_days=50)
+    h = parse_history(grid)
+    assert set(h) == {"SPY", "AAA", "BBB", "CCC", "DDD", "LON:RR", "CURRENCY:ETHUSD", "CURRENCY:GBPUSD"}
+    assert len(h["AAA"]) == 50 and h["AAA"].index[0] == days[0]
+    assert h["CURRENCY:ETHUSD"]["open"].isna().all()
+
+
+@pytest.fixture(scope="module")
+def scored():
+    grid, days = fake_history_grid()
+    asof = (days[-1] + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    return asof, days, QuantEngine(history=parse_history(grid)).score(asof, HOLD)
+
+
+def test_quant_scores_full_history_stocks_and_skips_others(scored):
+    asof, days, rows = scored
+    by = {r["ticker"]: r for r in rows}
+    for t in ("AAA", "BBB", "CCC", "DDD", "RR.L"):
+        assert by[t]["status"] == "OK", by[t]["reason"]
+        assert 0 <= by[t]["prob_beat_spy_20d"] <= 100
+        assert by[t]["data_cutoff"] == days[-1].strftime("%Y-%m-%d")
+        assert "AUC" in by[t]["reason"]
+    assert by["ETH"]["status"] == "NO_DATA" and by["ETH"]["prob_beat_spy_20d"] is None
+    assert by["ANT"]["status"] == "NO_DATA"
+
+
+def test_quant_rows_pass_the_shared_checks(scored):
+    asof, _, rows = scored
+    other = [dict(r, engine=e, row_id=f"{asof}|{e}|{r['ticker']}", status="NOT_BUILT", prob_beat_spy_20d=None)
+             for e in ("fundamental", "macro", "news") for r in rows]
+    full = [dict(r, run_id="r", created_utc="x") for r in rows + other]
+    assert validate_rows(full, [h["ticker"] for h in HOLD], asof) == []
+
+
+def test_quant_never_uses_the_scoring_day_itself():
+    grid, days = fake_history_grid()
+    asof = days[-1].strftime("%Y-%m-%d")  # scoring the last day: its own close must not be used
+    rows = QuantEngine(history=parse_history(grid)).score(asof, HOLD[:1])
+    assert rows[0]["data_cutoff"] == days[-2].strftime("%Y-%m-%d")
+
+
+def test_stale_history_gives_no_score():
+    grid, days = fake_history_grid(n_days=300)
+    asof = (days[-1] + pd.Timedelta(days=30)).strftime("%Y-%m-%d")
+    rows = QuantEngine(history=parse_history(grid)).score(asof, HOLD[:2])
+    assert all(r["status"] == "NO_DATA" and "stale" in r["reason"] for r in rows)

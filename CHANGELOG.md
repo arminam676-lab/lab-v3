@@ -6,3 +6,5 @@
 - Holdings list copied from LIVE_BOOK (28 lines, excluding the copy sleeve and cash).
 - GitHub workflow runs the tests on each push; the daily schedule is off.
 - Connection check (FRED, Alpha Vantage, Sheet via keyless Google login lab-v3-22303). Prints OK/FAIL only.
+- Quant engine v0.1: Qlib Alpha158 signals + LightGBM, trained on the Sheet's HISTORY (prices in USD, US trading calendar); predicts the chance of beating SPY over 20 trading days; validation AUC shown in every reason. ETH (no volume), IGLN and ANT (no history) get NO_DATA.
+- Python 3.11 with pinned packages; the daily workflow now scores today's holdings on each push (schedule still off).

@@ -2,10 +2,7 @@
 from lab.engines.base import NotBuiltEngine
 
 
-class QuantEngine(NotBuiltEngine):
-    """Price and volume patterns -> Qlib signals + LightGBM tree model (step 1d)."""
-    name = "quant"
-    version = "0.0.0-skeleton"
+from lab.engines.quant import QuantEngine  # Qlib Alpha158 + LightGBM
 
 
 class FundamentalEngine(NotBuiltEngine):
