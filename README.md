@@ -1,0 +1,34 @@
+# Lab v3: engines
+
+Paper trading research only. Nothing here places real orders.
+
+## What it does
+
+Every trading day, four engines look at each holding and answer one question:
+**what is the chance this stock beats the S&P 500 over the next 20 trading days?**
+
+| Engine | Looks at | Status |
+|---|---|---|
+| quant | price and volume patterns (Qlib + LightGBM) | not built |
+| fundamental | company accounts and analyst estimates | not built |
+| macro | rates, inflation, oil, the dollar, market fear | not built |
+| news | news stories, read by AI into a fixed form | not built |
+
+All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`).
+
+## Rules the code enforces
+
+- A score exists only if the engine really computed it. Otherwise the score is empty, never a made-up 50.
+- An engine may only use data up to the day before (no looking into the future).
+- Every holding gets exactly one row per engine per day; re-running a day never duplicates rows.
+- If one engine crashes, the others still run; if the table fails its checks, nothing is written.
+
+## Run it
+
+```
+pip install -r requirements.txt
+python -m pytest -q
+python -m lab.run_daily --date 2026-12-04
+```
+
+Changes are logged in `CHANGELOG.md`.

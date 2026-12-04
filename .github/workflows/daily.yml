@@ -1,0 +1,39 @@
+name: daily-engines
+
+# The daily schedule is OFF until every engine works (step 9 switches it on).
+# For now this runs the tests on every push, and a manual run from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Trading day to score (YYYY-MM-DD)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-engines
+  cancel-in-progress: false
+
+jobs:
+  test-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Score one day (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: python -m lab.run_daily --date "${{ inputs.date }}"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: engine-scores
+          path: outputs/engine_scores/
