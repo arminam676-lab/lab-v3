@@ -1,0 +1,34 @@
+name: check-connections
+
+# Checks FRED, Alpha Vantage and the Sheet login. Prints OK/FAIL only.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/connections.yml", "lab/check_connections.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # lets GitHub prove to Google that this is the lab-v3 repo (no stored password)
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/823391588609/locations/global/workloadIdentityPools/github/providers/lab-v3
+          service_account: lab-v3-engine@lab-v3-22303.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+      - run: python -m lab.check_connections
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
