@@ -148,7 +148,11 @@ def _one_concept(facts: dict, concept: str, tax: str, name: str, cutoff: date) -
 
 
 def company_signals(facts: dict, cutoff: date) -> tuple[dict[str, float], str, date | None]:
-    v = {c: annual_values(facts, c, cutoff) for c in CONCEPTS}
+    return signals_from_values({c: annual_values(facts, c, cutoff) for c in CONCEPTS}, cutoff)
+
+
+def signals_from_values(v: dict[str, dict[date, float]], cutoff: date) -> tuple[dict[str, float], str, date | None]:
+    """The five signals from {concept: {year end: value}} (SEC or Bloomberg), using public years only."""
     years = sorted(set(v["assets"]) & set(v["net_income"]), reverse=True)
     if not years:
         return {}, "no annual accounts filed before this date", None
@@ -219,9 +223,10 @@ class FundamentalEngine(Engine):
     name = "fundamental"
     version = "0.2.0"
 
-    def __init__(self, edgar=None, earnings=None, weights=None):
+    def __init__(self, edgar=None, earnings=None, weights=None, bloomberg=None):
         self.edgar, self.earnings = edgar, earnings   # tests pass fakes in
         self.weights = weights
+        self.bloomberg = bloomberg                     # {ticker: rows}; None = read data/bloomberg/
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:
         cutoff = date.fromisoformat(asof_date) - timedelta(days=1)
@@ -235,12 +240,26 @@ class FundamentalEngine(Engine):
         if self.earnings is None:
             self.earnings = AlphaVantageEarnings(os.environ.get("ALPHAVANTAGE_API_KEY", ""))
 
+        if self.bloomberg is None:
+            from lab.data.bloomberg import load_accounts
+            self.bloomberg, problems = load_accounts({h["ticker"] for h in holdings})
+            for p in problems:
+                print(f"bloomberg file check: {p}")
         signals: dict[str, dict[str, float]] = {}
         notes: dict[str, str] = {}
         for h in holdings:
             t, sec = h["ticker"], h.get("sec_ticker", "")
             if not sec:
-                notes[t] = "not an SEC filer; needs Bloomberg or WRDS accounts"
+                if t not in self.bloomberg:
+                    notes[t] = "not an SEC filer; needs Bloomberg or WRDS accounts"
+                    continue
+                from lab.data.bloomberg import values_from_rows
+                s, why, y0 = signals_from_values(values_from_rows(self.bloomberg[t], cutoff), cutoff)
+                if why:
+                    notes[t] = f"Bloomberg: {why}"
+                    continue
+                signals[t] = s
+                notes[t] = f"Bloomberg accounts for year ending {y0}"
                 continue
             try:
                 cik = self.edgar.cik(sec)

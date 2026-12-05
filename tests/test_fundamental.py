@@ -90,3 +90,14 @@ def test_weights_file_is_valid():
     w = load_weights()
     for market in ("US", "UK"):
         assert abs(sum(w[market].values()) - 1) < 0.01 and all(v >= 0 for v in w[market].values())
+
+
+def test_uk_company_scored_from_bloomberg():
+    hold = [{"ticker": "MSFT", "sec_ticker": "MSFT"}, {"ticker": "BP.L", "sec_ticker": "BP", "market": "LSE"},
+            {"ticker": "RR.L", "sec_ticker": "", "market": "LSE"}]
+    bb = {"RR.L": [dict(ticker="RR.L", fiscal_year_end=y + "-12-31", announced=a, total_assets=ta, net_income=ni,
+                        revenue="17800", cost_of_revenue="13000", gross_profit="", cfo="3500", currency="GBP")
+                   for y, a, ta, ni in (("2024", "2025-02-27", "35000", "2500"), ("2025", "2026-02-26", "38000", "3000"))]}
+    rows = FundamentalEngine(edgar=FakeEdgar(), earnings=FakeEarnings(), bloomberg=bb).score("2026-12-04", hold)
+    rr = {r["ticker"]: r for r in rows}["RR.L"]
+    assert rr["status"] == "RAW" and "Bloomberg accounts for year ending 2025-12-31" in rr["reason"]
