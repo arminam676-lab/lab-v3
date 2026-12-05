@@ -1,0 +1,5 @@
+{
+  "rule": "Locked holdout. Live results on these dates are for judging only: no tuning step (calibration, engine votes, quant settings, any nightly change) may learn from them. Set by Armin's foundation approval on 2026-12-05. On the end date Armin reviews the untouched results once and decides the next window.",
+  "start": "2026-12-07",
+  "end": "2027-03-31"
+}

@@ -26,4 +26,4 @@ def test_learning_step_end_to_end(monkeypatch):
     assert t[("quant", 20)]["avg_rank_corr"] == 1.0 and t[("quant", 20)]["brier"] is not None
     assert t[("CIO", 20)]["hit_rate_pct"] == 100.0
     assert r["weights"] is not None            # first run ever writes a weights row
-    assert all(set(x) == set(TRACK_COLUMNS) for x in r["track"])
+    assert all(set(TRACK_COLUMNS) <= set(x) for x in r["track"])

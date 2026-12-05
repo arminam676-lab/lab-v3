@@ -152,13 +152,18 @@ YOU orders are not decided by the lab: code writes one whenever Armin's real eTo
 | price_date | newest price used |
 | note, run_id, created_utc | |
 
+### Locked holdout (config/holdout.json)
+Live results from 2026-12-07 to 2027-03-31 are for judging only. The learning step still writes
+their OUTCOMES and ENGINE_TRACK rows, but CALIBRATION and COMBINER_WEIGHTS never learn from them,
+and no future tuning (quant settings, nightly changes) may either. Armin reviews them once at the end.
+
 ### OUTCOMES (code, learning step) — what really happened
 | Column | Meaning |
 |---|---|
-| outcome_id | `date\|ticker\|horizon` |
+| outcome_id | `date\|ticker\|horizon\|v2`. v2 (from 5 Dec 2026) = measured from the next open a trade could get. Older rows without `\|v2` used the close before the decision; they stay as history and the learning step ignores them |
 | date | the scoring day |
 | ticker, horizon_days | 5 or 20 |
-| from_date, to_date | the price window |
+| from_date, to_date | the price window: from_date = the open of the first session after the ~08:40 UTC decision (US same day, London next day); for holdings with no open price (ETH) it falls back to the close before the decision |
 | stock_return_pct, spy_return_pct | |
 | excess_return_pct | stock minus S&P 500 |
 | created_utc | |
@@ -171,8 +176,8 @@ YOU orders are not decided by the lab: code writes one whenever Armin's real eTo
 | who | quant, fundamental, macro, news, house, PM_A, PM_B, CIO |
 | kind | engine_live, engine_backtest, decision |
 | horizon_days | 5 or 20 |
-| n_days, n_forecasts | how much evidence |
-| avg_rank_corr | +1 = ranked stocks perfectly, 0 = no link, −1 = backwards |
+| n_days, n_forecasts | how much evidence. Days overlap (a 20-day result shares 19 days with the next), so the note says how many independent periods they really are |
+| avg_rank_corr | +1 = ranked stocks perfectly, 0 = no link, −1 = backwards. Averaged per independent 5- or 20-day period first, so a run of overlapping days counts once |
 | hit_rate_pct | decisions: % where the call's direction was right vs the S&P 500 |
 | brier | probability error (lower is better; always saying 50% scores 0.25) |
 | avg_excess_up_pct, avg_excess_down_pct | average excess return after UP and DOWN calls |
@@ -183,7 +188,7 @@ YOU orders are not decided by the lab: code writes one whenever Armin's real eTo
 |---|---|
 | weights_id, date | the day the votes were set |
 | quant, fundamental, macro, news | votes, sum to 1 |
-| evidence_share | how much the votes follow evidence vs equal votes (grows with days of results) |
+| evidence_share | how much the votes follow evidence vs equal votes: periods / (periods + 12), counting independent 20-day periods (back-test periods count half). Live days in the locked holdout (config/holdout.json) never count |
 | rule | the formula used |
 | created_utc | |
 
@@ -192,10 +197,10 @@ YOU orders are not decided by the lab: code writes one whenever Armin's real eTo
 |---|---|
 | calibration_id, date | the day it was fitted |
 | intercept, slope | chance = 1 / (1 + e^−(intercept + slope × (house − 50)/50)) |
-| n_fit, n_test | older 70% of days fit it; newest 30% test it |
+| n_fit, n_test | n_fit = points in the final fit; n_test = points predicted out of sample. Walk-forward: each separate 20-day period is predicted by a fit that ended 25+ trading days before it (purge + embargo). Locked-holdout days are never used |
 | brier_test | its error on the test days |
 | brier_test_coinflip | error of always saying 50% on the same days |
-| usable | YES only if it beat the coin flip |
+| usable | YES only if it beat the coin flip over at least 12 independent test periods; `NO: only k of 12 test periods so far` when it beat the coin flip on too little evidence; NO otherwise |
 | created_utc | |
 
 ### RUN_LOG_V3 (code, every job)
