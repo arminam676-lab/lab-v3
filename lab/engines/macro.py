@@ -65,7 +65,7 @@ def mood_model(vix: pd.Series, fit_before: str | None = None) -> tuple[pd.Series
 
 class MacroEngine(Engine):
     name = "macro"
-    version = "0.1.1"
+    version = "0.1.2"
 
     def __init__(self, history=None, macro: dict[str, pd.Series] | None = None):
         self._history, self._macro = history, macro   # tests pass data in
@@ -84,6 +84,10 @@ class MacroEngine(Engine):
         if (asof - cutoff).days > MAX_STALE_DAYS:
             return [self.row(asof_date, h["ticker"], "NO_DATA", reason=f"price history stale (last {cutoff_s})",
                              data_cutoff=cutoff_s) for h in holdings]
+        from lab.data.history import quarantined
+        if quarantined(history[SPY], cutoff):
+            return [self.row(asof_date, h["ticker"], "NO_DATA", reason="SPY cutoff bar failed HISTORY quality checks",
+                             data_cutoff=cutoff_s) for h in holdings]
         macro = self._macro or {sid: fetch_series(sid, REGIME_START, cutoff_s) for sid in SERIES}
         macro = {k: v.loc[:cutoff] for k, v in macro.items()}
 
@@ -94,7 +98,7 @@ class MacroEngine(Engine):
 
         cal, panel, skipped = build_panel(history, holdings, cutoff)
         train_dates = mature_training_dates(cal, HORIZON)
-        spy_ret = history[SPY]["close"].reindex(cal).pct_change()
+        spy_ret = history[SPY]["close"].reindex(cal).pct_change(fill_method=None)
         p_cal = p_stress.reindex(cal, method="ffill")
         factors = pd.DataFrame({
             "VIXCLS": macro["VIXCLS"].reindex(cal, method="ffill").diff(),
@@ -117,7 +121,7 @@ class MacroEngine(Engine):
             calm_mean = float(((1 - w) * fwd[ok]).sum() / (1 - w).sum())
             expected[t] = p_now * stress_mean + (1 - p_now) * calm_mean
             same, label = (stress_mean, "stressed") if p_now >= 0.5 else (calm_mean, "non-stressed")
-            excess = (close.pct_change() - spy_ret).rename("y")
+            excess = (close.pct_change(fill_method=None) - spy_ret).rename("y")
             reg = pd.concat([excess, factors], axis=1).loc[cal < pd.Timestamp(start)].dropna().iloc[-BETA_DAYS:]
             driver = ""
             if len(reg) > 60:

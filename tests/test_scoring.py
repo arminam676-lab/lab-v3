@@ -77,7 +77,7 @@ def test_outcomes_start_at_the_next_open():
     hold = HOLD + [{"ticker": "L", "price_ticker": "A", "currency": "USD", "market": "LSE"}]
     o = {(x["ticker"], x["horizon_days"]): x for x in outcomes(h, hold, {"2026-11-02": "2026-10-30"}, set(), "T")}
     a = o[("A", 20)]
-    assert a["from_date"] == "2026-11-02" and a["outcome_id"].endswith("|v2")
+    assert a["from_date"] == "2026-11-02" and a["outcome_id"].endswith("|v2q1")
     p0 = h["A"].loc["2026-11-02", "open"]
     to = h["A"].index[h["A"].index.get_loc(pd.Timestamp("2026-11-02")) + 19]
     assert a["to_date"] == to.strftime("%Y-%m-%d")
@@ -87,8 +87,9 @@ def test_outcomes_start_at_the_next_open():
 
 def test_old_method_outcomes_are_ignored():
     from lab.scoring import current_outcomes
-    rows = [{"outcome_id": "2026-11-02|A|20"}, {"outcome_id": "2026-11-02|A|20|v2"}]
-    assert current_outcomes(rows) == rows[1:]
+    rows = [{"outcome_id": "2026-11-02|A|20"}, {"outcome_id": "2026-11-02|A|20|v2"},
+            {"outcome_id": "2026-11-02|A|20|v2q1"}]
+    assert current_outcomes(rows) == rows[2:]
 
 
 def test_overlapping_days_count_as_periods_not_days():

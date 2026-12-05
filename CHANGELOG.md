@@ -6,6 +6,11 @@
   headline group you_vs_engines compares the two spreads. Hit rates stay as extra info.
 - New group you_vs_committee: where the CIO took a view, both judged on beating the S&P 500.
 
+## 2026-12-05 — HISTORY data quality (proposed for Armin review)
+- Validate numeric prices, volume, dates, OHLC bounds and duplicate identity before using HISTORY. Retain known bad dates with missing values and flag unusual moves without deleting them.
+- Reject invalid entry/exit inputs; move outcome IDs to `|v2q1` (same v2 return convention, quality-checked input). Version Quant and Macro for the validated source.
+- Actual read-only audit: 15,012 bars, two inconsistent OHLC bars and two review-only large moves; see docs/HISTORY_QUALITY_20261205.md. No changes to schedules or source Sheet.
+
 ## 2026-12-05 — current-engine evidence (proposed for Armin review)
 - Exclude obsolete, incomplete, mixed-run and invalid-timestamp engine cohorts from current judging and tuning. House evidence requires matching engine cohorts and cards.
 - Version-tag learning IDs so legacy evidence cannot supply votes or house probabilities; prefer original live observations over same-engine/date replays for tuning.

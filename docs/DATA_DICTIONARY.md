@@ -186,7 +186,7 @@ and no future tuning (quant settings, nightly changes) may either. Armin reviews
 ### OUTCOMES (code, learning step) — what really happened
 | Column | Meaning |
 |---|---|
-| outcome_id | `date\|ticker\|horizon\|v2`. v2 (from 5 Dec 2026) = measured from the next open a trade could get. Older rows without `\|v2` used the close before the decision; they stay as history and the learning step ignores them |
+| outcome_id | `date\|ticker\|horizon\|v2q1`. Same v2 measurement convention, with validated HISTORY inputs; older unversioned and v2 rows stay as history and are ignored by current judging and learning |
 | date | the scoring day |
 | ticker, horizon_days | 5 or 20 |
 | from_date, to_date | the price window: from_date = the open of the first session after the ~08:40 UTC decision (US same day, London next day); for holdings with no open price (ETH) it falls back to the close before the decision |

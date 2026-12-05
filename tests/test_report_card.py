@@ -65,7 +65,7 @@ def test_run_reads_the_sheet_tabs(monkeypatch):
     head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d", "engine_version", "run_id", "data_cutoff"]
     bt = [head] + [[f"{r['asof_date']}|{r['ticker']}", r["asof_date"], r["ticker"], "quant", "OK", r["raw_score"], "", QuantEngine.version, "replay", "2023-12-29"]
                    for r in rows]
-    oc = [OUTCOME_COLUMNS] + [[f"{o['date']}|{o['ticker']}|{o['horizon_days']}|v2", o["date"], o["ticker"],
+    oc = [OUTCOME_COLUMNS] + [[f"{o['date']}|{o['ticker']}|{o['horizon_days']}|v2q1", o["date"], o["ticker"],
                                o["horizon_days"], "", "", "", "", o["excess_return_pct"], "T"] for o in outs]
     monkeypatch.setattr(run_learning, "backtest_house", lambda *a: [])
     monkeypatch.setattr("lab.universe.load_holdings", lambda: [{"ticker": f"T{t}"} for t in range(10)])
