@@ -1,49 +1,83 @@
-"""Regression tests: legacy earnings input cannot be used by the new model."""
-from lab.earnings_policy import POLICY_SUFFIX, current_learning, current_scores
-from lab.engines.fundamental import FundamentalEngine
+"""Regression tests: only current-version, traceable evidence counts."""
+from lab.combiner import VERSION
+from lab.earnings_policy import POLICY_SUFFIX, VERSIONS, current_learning, current_scores
 from lab.run_learning import house_rows
 
-
-def score(day, engine, version, run_id, ticker="A"):
-    return dict(asof_date=day, engine=engine, engine_version=version, run_id=run_id, ticker=ticker)
-
-
-def card(day, run_id):
-    return house_rows([dict(asof_date=day, ticker="A", house_score=60, run_id=run_id)])[0]
+DAY = "2025-01-02"
+TICKERS = {"A", "B"}
+BT = set(VERSIONS) - {"news"}
 
 
-def test_only_new_fundamental_and_matching_house_scores_are_eligible():
-    old = score("2025-01-01", "fundamental", "0.2.0", "old")
-    new = score("2025-01-02", "fundamental", FundamentalEngine.version, "new")
-    missing_version = score("2025-01-03", "fundamental", "", "unknown")
-    mixed_a = score("2025-01-04", "fundamental", FundamentalEngine.version, "mixed")
-    mixed_b = score("2025-01-04", "fundamental", "0.2.0", "mixed", "B")
-    quant = score("2025-01-01", "quant", "0.2.1", "old")
-    mixed_run_a = score("2025-01-05", "fundamental", FundamentalEngine.version, "first")
-    mixed_run_b = score("2025-01-05", "fundamental", FundamentalEngine.version, "second", "B")
-    cards = [card("2025-01-01", "old"), card("2025-01-02", "new"),
-             card("2025-01-02", "old"), card("2025-01-03", "unknown"),
-             card("2025-01-04", "mixed"), card("2025-01-05", "first")]
-    assert current_scores([old, new, missing_version, mixed_a, mixed_b, quant,
-                           mixed_run_a, mixed_run_b], cards) == [new, quant, cards[1]]
+def cohort(engine, day=DAY, run_id="run", **changes):
+    return [dict(asof_date=day, engine=engine, engine_version=VERSIONS[engine],
+                 run_id=run_id, ticker=t, created_utc=day + "T06:15:00Z",
+                 status="RAW", raw_score=60, reason="test", data_cutoff="2025-01-01") | changes for t in sorted(TICKERS)]
+
+
+def cards(day=DAY, run_id="run", **changes):
+    return house_rows([dict(asof_date=day, ticker=t, house_score=60, run_id=run_id,
+                            combiner_version=VERSION, created_utc=day + "T06:15:00Z") | changes
+                      for t in sorted(TICKERS)])
+
+
+def check(rows, house, source="live"):
+    return current_scores(rows, house, source=source, tickers=TICKERS)
+
+
+def test_each_engine_must_be_current_for_house():
+    for engine in VERSIONS:
+        good = [r for e in VERSIONS if e != engine for r in cohort(e)]
+        for version in ("old", "", None):
+            assert check(good + cohort(engine, engine_version=version), cards()) == good
+    all_rows = [r for e in VERSIONS for r in cohort(e)]
+    assert check(all_rows, cards()) == all_rows + cards()
+
+
+def test_duplicate_missing_and_mixed_rows():
+    quant, macro = cohort("quant"), cohort("macro")
+    for wrong in (quant[:1], quant + quant[:1], [quant[0], dict(quant[1], ticker="C")],
+                  [quant[0], dict(quant[1], engine_version="old")]):
+        assert check(wrong + macro, cards()) == macro
+    assert check(quant + cohort("macro", run_id="another"), cards()) == []
+    assert check(cohort("quant", run_id=""), cards()) == []
+    all_rows = [r for e in VERSIONS for r in cohort(e)]
+    assert check(all_rows, cards(run_id="another")) == all_rows
+    assert check(all_rows, cards(combiner_version="old")) == all_rows
+    assert check(all_rows, cards()[:1]) == all_rows
+    assert check(all_rows, cards() + cards()[:1]) == all_rows
+
+
+def test_live_timestamp_and_cutoff_and_summer_clock():
+    for stamp in ("2025-01-02T08:07:00Z", "2025-01-03T06:15:00Z",
+                  "2025-01-02T06:15:00", "", "2025-01-01T06:15:00Z"):
+        assert check(cohort("quant", created_utc=stamp), []) == []
+    for cutoff in ("", DAY, "2025-01-03"):
+        assert check(cohort("quant", data_cutoff=cutoff), []) == []
+    assert check(cohort("quant", day="2025-01-04"), []) == []
+    summer = "2025-07-01"
+    assert check(cohort("quant", day=summer, created_utc=summer + "T07:06:59Z"), [])
+    assert check(cohort("quant", day=summer, created_utc=summer + "T07:07:00Z"), []) == []
+    all_rows = [r for e in VERSIONS for r in cohort(e)]
+    assert check(all_rows, cards(created_utc=DAY + "T08:07:00Z")) == all_rows
+
+
+def test_backtest_house_matches_replay_run_id():
+    from lab.run_learning import backtest_house
+    rows = [r for e in BT for r in cohort(e, created_utc="2026-12-05T17:00:00Z")]
+    house = backtest_house(rows, [{"ticker": t} for t in sorted(TICKERS)], "T")
+    assert len(house) == len(TICKERS)
+    assert check(rows, house, "backtest") == rows + house
+    assert check(rows, house, "live") == []
+    assert check(rows + cohort("news"), house, "backtest") == rows
 
 
 def test_legacy_weights_and_calibration_cannot_be_loaded():
     for key in ("weights_id", "calibration_id"):
         legacy = {key: "2026-12-04"}
+        previous = {key: "2026-12-04|earnings-paused-v2"}
         current = {key: "2026-12-04" + POLICY_SUFFIX}
-        assert current_learning([legacy, current, {}], key) == [current]
-        assert current_learning([legacy], key) == []
-
-
-def test_backtest_house_matches_replay_run_id():
-    from lab.run_learning import backtest_house
-    day = "2025-01-02"
-    rows = [dict(score(day, "fundamental", FundamentalEngine.version, "replay", ticker=t),
-                 status="RAW", raw_score=v, reason="accounts") for t, v in zip("ABC", [1, 2, 3])]
-    cards = backtest_house(rows, [{"ticker": t} for t in "ABC"], "T")
-    assert len(cards) == 3
-    assert current_scores(rows, cards) == rows + cards
+        assert current_learning([legacy, previous, current, {}], key) == [current]
+        assert current_learning([legacy, previous], key) == []
 
 
 def test_learning_never_rewards_legacy_fundamental(monkeypatch):

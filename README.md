@@ -27,6 +27,8 @@ All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`). The com
   model checks use purged, embargoed walk-forward windows; evidence is counted in independent
   20-day periods, not overlapping days; a placebo run on shuffled answers must score about 0.50;
   live results in the locked holdout (`config/holdout.json`) are for judging, never tuning. Training labels must finish before the lock begins.
+- Current-engine evidence requires complete, version-matched cohorts and original timely live runs;
+  overlapping replay dates cannot count twice for learning. See [code review](docs/CODE_REVIEW_20261205.md).
 
 ## Weekly report card
 

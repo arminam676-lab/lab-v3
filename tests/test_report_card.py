@@ -58,16 +58,17 @@ def test_rows_for_every_engine_house_and_horizon():
 
 def test_run_reads_the_sheet_tabs(monkeypatch):
     from lab import report_card, run_learning
+    from lab.engines.quant import QuantEngine
     from lab.scoring import OUTCOME_COLUMNS
     from tests.test_books import FakeClient
     rows, outs = make(skill=1.0, n_days=200)
-    head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d"]
-    bt = [head] + [[f"{r['asof_date']}|{r['ticker']}", r["asof_date"], r["ticker"], "quant", "OK", r["raw_score"], ""]
+    head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d", "engine_version", "run_id", "data_cutoff"]
+    bt = [head] + [[f"{r['asof_date']}|{r['ticker']}", r["asof_date"], r["ticker"], "quant", "OK", r["raw_score"], "", QuantEngine.version, "replay", "2023-12-29"]
                    for r in rows]
     oc = [OUTCOME_COLUMNS] + [[f"{o['date']}|{o['ticker']}|{o['horizon_days']}|v2", o["date"], o["ticker"],
                                o["horizon_days"], "", "", "", "", o["excess_return_pct"], "T"] for o in outs]
     monkeypatch.setattr(run_learning, "backtest_house", lambda *a: [])
-    monkeypatch.setattr("lab.universe.load_holdings", lambda: [])
+    monkeypatch.setattr("lab.universe.load_holdings", lambda: [{"ticker": f"T{t}"} for t in range(10)])
     tabs = {"ENGINE_SCORES": [head], "CARDS": [["card_id", "asof_date", "ticker", "house_score"]],
             "BACKTEST_SCORES": bt, "OUTCOMES": oc}
     out = report_card.run("2026-12-05", FakeClient(tabs), "T")

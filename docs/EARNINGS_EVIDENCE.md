@@ -57,21 +57,19 @@ estimate date and provider matter. No sample was loaded into engine scoring.
 
 ## Transition
 
-Old scores/cards and outcomes remain historical records. The learning step
-and weekly report exclude earlier-version fundamental scores and corresponding
-house scores when judging the current input policy. New ENGINE_TRACK rows
-are for the accounts-only policy; prior snapshots and original forecasts
-remain historical records. New learning
-records have explicit `|earnings-paused-v2` IDs (v0.4 expands the accounts
-coverage and changes the cross-sectional ranks; v1 learning records remain historical), and legacy votes and
-calibration are not loaded by the live runner. The default weights apply
-until new policy-compatible weights exist; no old house calibration can
-produce a probability. A fresh research replay is required to judge the
-accounts-only strategy; do not overwrite original live history. Other
-engines' historical scores are unaffected by this specific earnings gate.
+Old scores/cards and outcomes remain historical records. The daily learning
+step and weekly report now accept only complete, current-version engine
+cohorts, and matching house cards. The same rule applies to all four engines;
+the accounts-only gate is still enforced for fundamental. See
+[the code review](CODE_REVIEW_20261205.md).
 
-Existing brief/review instructions also need to treat only learning IDs
-ending in `|earnings-paused-v2` as current. If no compatible calibration
-exists, report that fresh calibration is needed; do not cite the legacy
-Brier score. Compare votes only within the current policy. Existing agent
-instructions and schedules are not changed by this patch.
+New learning IDs end with the version-specific `POLICY_SUFFIX` from
+`lab/earnings_policy.py`. Prior `|earnings-paused-v1` / `|earnings-paused-v2`
+records (and unversioned records) remain historical; the live runner will not
+load them. Default equal weights apply until compatible evidence exists.
+No old house calibration can produce a probability. A fresh research replay
+may be needed; do not overwrite original live history.
+
+Brief/review consumers must likewise avoid reporting older calibration or
+comparing incompatible vote records as current. With no compatible row,
+report "fresh calibration needed" rather than the legacy Brier score.

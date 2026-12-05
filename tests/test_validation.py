@@ -22,6 +22,7 @@ def test_holdout_results_never_move_the_votes_or_calibration(monkeypatch):
     import numpy as np
 
     from lab import run_learning
+    from lab.engines.quant import QuantEngine
     from lab.scoring import OUTCOME_COLUMNS, TRACK_COLUMNS, WEIGHT_COLUMNS
     from tests.test_books import FakeClient
     idx = pd.bdate_range("2026-11-01", "2027-02-26")
@@ -30,8 +31,9 @@ def test_holdout_results_never_move_the_votes_or_calibration(monkeypatch):
     for k, t in enumerate("ABCDE"):
         hist[t] = pd.DataFrame({"close": np.linspace(100, 100 * (1.3 - 0.1 * k), len(idx))}, idx)
     monkeypatch.setattr(run_learning, "load_holdings", lambda: hold)
-    head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d"]
-    rows = [[f"{d:%Y-%m-%d}|quant|{t}", f"{d:%Y-%m-%d}", t, "quant", "OK", v, v]
+    head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d", "engine_version", "run_id", "created_utc", "data_cutoff"]
+    rows = [[f"{d:%Y-%m-%d}|quant|{t}", f"{d:%Y-%m-%d}", t, "quant", "OK", v, v, QuantEngine.version, f"run-{d:%Y-%m-%d}",
+             f"{d:%Y-%m-%d}T06:15:00Z", "2026-12-04"]
             for d in pd.bdate_range("2026-12-08", "2027-01-29") for t, v in zip("ABCDE", (90, 70, 50, 30, 10))]
     tabs = {"ENGINE_SCORES": [head] + rows, "CARDS": [["card_id", "asof_date", "ticker", "house_score"]],
             "DECISIONS": [["decision_id", "decision_date", "role", "ticker", "stance"]],
