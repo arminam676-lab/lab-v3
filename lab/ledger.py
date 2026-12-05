@@ -32,8 +32,14 @@ NAV_COLUMNS = ["nav_id", "date", "book", "nav_usd", "cash_usd", "vs_hold_usd", "
 
 def load_start(path: Path = ROOT / "config" / "book_start.csv") -> dict[str, dict]:
     with open(path, newline="") as f:
-        return {r["ticker"]: {"units": float(r["units"]), "start_price": float(r["start_price_usd"]),
-                              "tradeable": r["tradeable"] == "yes"} for r in csv.DictReader(f)}
+        start = {}
+        for r in csv.DictReader(f):
+            t = r["ticker"]
+            if not t or t in start:
+                raise ValueError(f"Duplicate or missing starting ticker: {t!r}")
+            start[t] = {"units": float(r["units"]), "start_price": float(r["start_price_usd"]),
+                        "tradeable": r["tradeable"] == "yes"}
+        return start
 
 
 def usd_bar(history: dict[str, pd.DataFrame], holding: dict, day: pd.Timestamp, field: str) -> float | None:
@@ -137,7 +143,15 @@ def complete_snapshots(snapshots: list[dict]) -> list[dict]:
     for day, rows in rows_by_day.items():
         marks = [r for r in rows if r["symbol"] == COMPLETE]
         real = [r for r in rows if r["symbol"] != COMPLETE]
-        if marks and int(float(marks[0]["units"] or -1)) == len(real):
+        symbols = [r.get("symbol") for r in real]
+        if (len(marks) != 1 or any(not isinstance(s, str) or not s or s.strip() != s for s in symbols)
+                or len(symbols) != len(set(symbols))):
+            continue
+        try:
+            count = float(marks[0]["units"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if count == len(real):
             ok += real
     return ok
 
