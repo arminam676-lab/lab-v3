@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from lab.ledger import (BOOKS, NAV_COLUMNS, apply_fills, book_state, engines_only_decisions, load_start,
-                        value_book)
+                        snapshot_prices, value_book, you_orders_from_snapshots)
 from lab.orders import ORDER_COLUMNS, load_rules, make_orders
 from lab.universe import load_holdings
 
@@ -56,11 +56,12 @@ def do_orders(day: str, client, history, now: str) -> list[dict]:
     tradeable = {t for t, v in start.items() if v["tradeable"]}
     markets = {t: h.get("market", "US") for t, h in holdings.items()}
     new = []
+    snap = snapshot_prices(read_tab(client, "ETORO_SNAPSHOT"), upto)
     for book, decisions in (("COMMITTEE", cio), ("ENGINES_ONLY", engines_only_decisions(cards))):
         if book in done_books or not decisions:
             continue
         units, cash = book_state(book, start, existing)
-        nav, weights, _, _ = value_book(units, cash, start, history, holdings, upto)
+        nav, weights, _, _ = value_book(units, cash, start, history, holdings, upto, snap)
         new += make_orders(decisions, by_ticker, weights, nav, cash, markets, tradeable, day, now, book, rules)
     return new
 
@@ -68,14 +69,18 @@ def do_orders(day: str, client, history, now: str) -> list[dict]:
 def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[dict]]:
     holdings = {h["ticker"]: h for h in load_holdings()}
     start = load_start()
-    orders = _orders(client)
-    positions = {b: book_state(b, start, orders)[0] for b in BOOKS}
-    filled = apply_fills(orders, history, holdings, positions)
     upto = pd.Timestamp(day) - pd.Timedelta(days=1)
+    snapshots = [s for s in read_tab(client, "ETORO_SNAPSHOT") if pd.Timestamp(str(s["date"])) <= upto]
+    snap = snapshot_prices(snapshots, upto)
+    orders = [o for o in _orders(client) if o["book"] != "YOU"]
+    you = you_orders_from_snapshots(snapshots, start, now)
+    orders += you
+    positions = {b: book_state(b, start, orders)[0] for b in BOOKS}
+    filled = apply_fills(orders, history, holdings, positions) + you
     navs, hold_nav = [], None
     for book in BOOKS:
         units, cash = book_state(book, start, orders)
-        nav, weights, stale, price_date = value_book(units, cash, start, history, holdings, upto)
+        nav, weights, stale, price_date = value_book(units, cash, start, history, holdings, upto, snap)
         start_nav, _, _, _ = value_book(*book_state("HOLD", start, []), start, history, holdings,
                                         pd.Timestamp("2026-12-04"))
         if book == "HOLD":
@@ -85,7 +90,8 @@ def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[
             "vs_hold_usd": None, "return_since_start_pct": round(100 * (nav / start_nav - 1), 3) if start_nav else None,
             "positions": sum(1 for u in units.values() if abs(u) > 1e-9), "priced_at_start_price": " ".join(stale),
             "price_date": price_date,
-            "note": "YOU not connected to eToro yet: equals HOLD" if book == "YOU" else "",
+            "note": ("YOU = 4 Dec holdings + real eToro trades from snapshots" if book == "YOU" and snapshots
+                     else "YOU: no eToro snapshot yet, equals HOLD" if book == "YOU" else ""),
             "run_id": f"BOOKS-{now}", "created_utc": now})
     # the S&P 500 benchmark: the same starting money put into SPY at the 4 Dec close
     spy = history.get("SPY")

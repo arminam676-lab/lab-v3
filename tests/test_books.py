@@ -89,3 +89,21 @@ def test_book_state_cash_moves_with_fills():
     units, cash = book_state("COMMITTEE", start, o)
     assert round(cash, 2) == round(681.41 - 500.25, 2) and units["LLY"] == start["LLY"]["units"] + 1
     assert book_state("HOLD", start, o)[1] == 681.41
+
+
+def test_you_trades_from_etoro_snapshots():
+    from lab.ledger import snapshot_prices, you_orders_from_snapshots
+    start = load_start()
+    snaps = [{"date": "2026-12-07", "symbol": "LLY", "units": start["LLY"]["units"], "value_usd": 11500},
+             {"date": "2026-12-07", "symbol": "PFE", "units": start["PFE"]["units"] + 10, "value_usd": (start["PFE"]["units"] + 10) * 29},
+             {"date": "2026-12-07", "symbol": "COPY_SLEEVE", "units": 1, "value_usd": 14800},
+             {"date": "2026-12-07", "symbol": "_COMPLETE", "units": 3, "value_usd": 0},
+             {"date": "2026-12-08", "symbol": "PFE", "units": start["PFE"]["units"] + 10, "value_usd": (start["PFE"]["units"] + 10) * 30},
+             {"date": "2026-12-08", "symbol": "_COMPLETE", "units": 1, "value_usd": 0},
+             {"date": "2026-12-09", "symbol": "PFE", "units": 1, "value_usd": 1}]   # no marker: ignored
+    # 7 Dec: PFE +10 units; every other start holding is missing from that day's snapshot -> sold
+    o = {x["order_id"]: x for x in you_orders_from_snapshots(snaps[:4], {k: v for k, v in start.items() if k in ("LLY", "PFE", "CASH")}, "T")}
+    assert o["2026-12-07|YOU|PFE"]["units"] == 10 and o["2026-12-07|YOU|PFE"]["fill_price_usd"] == 29
+    assert "2026-12-07|YOU|LLY" not in o and all(x["status"] == "FILLED" for x in o.values())
+    p = snapshot_prices(snaps, pd.Timestamp("2026-12-09"))
+    assert p["PFE"] == 30 and p["COPY_SLEEVE"] == 14800       # 9 Dec has no marker, so 8 Dec counts

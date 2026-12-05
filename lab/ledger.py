@@ -5,7 +5,9 @@ Books (Lab v3 rule 2), all starting from config/book_start.csv (real holdings at
   ENGINES_ONLY  code trades on the cards, no AI (one ADD of the best card and one TRIM of the
                 worst card per day, conviction 2, through the same size formula and rule check)
   COMMITTEE     the CIO's decisions
-  YOU           Armin's real trades -- not connected yet, so it equals HOLD for now (flagged)
+  YOU           Armin's real trades: each morning the brief task copies his eToro holdings into
+                ETORO_SNAPSHOT; code turns every change in units into a FILLED YOU order at
+                eToro's own price (value / units). Deposits and withdrawals are not trades.
 
 Fills (rule 7): an order fills at the official OPEN of the first session of its own market that
 starts after the order was made (orders are made ~08:40 UTC: US stocks fill the same day's open,
@@ -102,7 +104,7 @@ def book_state(book: str, start: dict[str, dict], orders: list[dict]) -> tuple[d
     """(units per ticker, cash) for one book after all its FILLED orders."""
     units = {t: v["units"] for t, v in start.items() if t not in ("CASH",)}
     cash = start["CASH"]["units"] if "CASH" in start else 0.0
-    if book in ("HOLD", "YOU"):
+    if book == "HOLD":
         return units, cash
     for o in orders:
         if o["book"] != book or o["status"] != "FILLED":
@@ -113,16 +115,82 @@ def book_state(book: str, start: dict[str, dict], orders: list[dict]) -> tuple[d
     return units, cash
 
 
+COMPLETE = "_COMPLETE"   # marker row the brief task writes last; a day without it is ignored
+
+
+def complete_snapshots(snapshots: list[dict]) -> list[dict]:
+    """Only days whose snapshot has the _COMPLETE marker with a matching row count."""
+    rows_by_day: dict[str, list[dict]] = {}
+    for r in snapshots:
+        rows_by_day.setdefault(str(r["date"]), []).append(r)
+    ok = []
+    for day, rows in rows_by_day.items():
+        marks = [r for r in rows if r["symbol"] == COMPLETE]
+        real = [r for r in rows if r["symbol"] != COMPLETE]
+        if marks and int(float(marks[0]["units"] or -1)) == len(real):
+            ok += real
+    return ok
+
+
+def snapshot_prices(snapshots: list[dict], upto: pd.Timestamp) -> dict[str, float]:
+    """Latest eToro price (value / units) per symbol from complete snapshots dated on or before upto."""
+    out: dict[str, tuple[str, float]] = {}
+    for r in complete_snapshots(snapshots):
+        d, u, v = str(r["date"]), float(r["units"] or 0), float(r["value_usd"] or 0)
+        if pd.Timestamp(d) > upto or u <= 0:
+            continue
+        if r["symbol"] not in out or d >= out[r["symbol"]][0]:
+            out[r["symbol"]] = (d, v / u)
+    return {k: v[1] for k, v in out.items()}
+
+
+def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now: str) -> list[dict]:
+    """Every change in Armin's eToro units between snapshots = one FILLED YOU order at eToro's price."""
+    by_day: dict[str, dict[str, tuple[float, float]]] = {}
+    for r in complete_snapshots(snapshots):
+        if r["symbol"] in ("CASH", "COPY_SLEEVE"):
+            continue
+        u = float(r["units"] or 0)
+        by_day.setdefault(str(r["date"]), {})[r["symbol"]] = (u, float(r["value_usd"] or 0) / u if u else 0.0)
+    prev = {t: (v["units"], v["start_price"]) for t, v in start.items() if t not in ("CASH", "COPY_SLEEVE")}
+    out = []
+    for day in sorted(by_day):
+        now_pos = by_day[day]
+        for sym in sorted(set(prev) | set(now_pos)):
+            u0, p0 = prev.get(sym, (0.0, 0.0))
+            u1, p1 = now_pos.get(sym, (0.0, p0))
+            diff = u1 - u0
+            if abs(diff) < 1e-6:
+                continue
+            price = p1 or p0
+            action = ("BUY" if u0 == 0 else "ADD") if diff > 0 else ("EXIT" if u1 == 0 else "TRIM")
+            out.append({"order_id": f"{day}|YOU|{sym}", "decision_date": day, "book": "YOU", "ticker": sym,
+                        "action": action, "conviction": None, "house_score": None, "vol_20d_pct": None,
+                        "signal": None, "calm": None, "trade_pct": None, "trade_usd": round(diff * price, 2),
+                        "est_cost_usd": 0.0, "status": "FILLED", "reject_reason": "real eToro trade (from snapshots)",
+                        "fill_date": day, "fill_price_usd": round(price, 4), "units": round(diff, 6),
+                        "rules_version": "", "created_utc": now})
+        prev = {sym: now_pos.get(sym, (0.0, prev.get(sym, (0, 0))[1])) for sym in set(prev) | set(now_pos)}
+    return out
+
+
 def value_book(units: dict[str, float], cash: float, start: dict[str, dict], history, holdings: dict[str, dict],
-               upto: pd.Timestamp) -> tuple[float, dict[str, float], list[str], str]:
-    """NAV, weights (% of NAV), tickers valued at their start price, latest price date used."""
+               upto: pd.Timestamp, snap: dict[str, float] | None = None) -> tuple[float, dict[str, float], list[str], str]:
+    """NAV, weights (% of NAV), tickers valued at their start price, latest price date used.
+
+    Price order: daily close in HISTORY, else the latest eToro snapshot price (IGLN, ANT, the copy
+    sleeve), else the 4 Dec start price (listed as stale).
+    """
     values, stale, last = {}, [], ""
+    snap = snap or {}
     for t, u in units.items():
         if abs(u) < 1e-12:
             continue
         price, d = (None, "")
         if t in holdings:   # any holding with a daily close in HISTORY (e.g. ETH) is valued at it
             price, d = last_close_usd(history, holdings[t], upto)
+        if price is None and t in snap:
+            price = snap[t]
         if price is None:
             price = start[t]["start_price"] if t in start else 0.0
             stale.append(t)
