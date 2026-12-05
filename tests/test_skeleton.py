@@ -22,7 +22,6 @@ def test_every_holding_gets_one_row_per_engine(tmp_path):
     assert len(rows) == 28 * len(ENGINES)
     # an engine without data or not yet built must never invent a score
     assert all(r["prob_beat_spy_20d"] == "" for r in rows if r["status"] != "OK")
-    assert all(r["status"] == "NOT_BUILT" for r in rows if r["engine"] == "news")
 
 
 def test_rerun_same_day_does_not_duplicate(tmp_path):

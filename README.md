@@ -12,7 +12,7 @@ Every trading day, four engines look at each holding and answer one question:
 | quant | price and volume patterns (Qlib + LightGBM) | v0.1 rough |
 | fundamental | company accounts and earnings surprises (SEC EDGAR, Alpha Vantage) | v0.1 rough (points, not yet a probability) |
 | macro | market mood (VIX regimes) and how each stock behaves in it; FRED | v0.1 rough (points) |
-| news | news stories, read by AI into a fixed form | not built |
+| news | news stories: ChatGPT fills a fixed form, a formula scores it | v0.1 rough (points) |
 
 All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`).
 
