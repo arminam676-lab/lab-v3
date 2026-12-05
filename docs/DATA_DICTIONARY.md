@@ -274,23 +274,28 @@ The task copies them here and clears Notion. Never read by the committee. Not in
 | horizon_days | 20 (also judged at 5) |
 | created_utc | when copied |
 
-### HUMAN_REPORT (code, Saturdays after ENGINE_REPORT) — your calls vs the engines
+### HUMAN_REPORT (code, Saturdays after ENGINE_REPORT) — your calls vs the engines and the AI committee
 Judging only. A call is right when the stock's own price moved its way (OUTCOMES stock_return_pct,
 from the next open). The engines' call = house score top half UP / bottom half DOWN that day, on the
 same stocks and days Armin called. Evidence counted in separate 5- or 20-day periods; verdict needs 6+.
+**Fair test:** the engines' score is a ranking, and in a rising market even their bottom half mostly
+goes up, so hit rates are not a fair contest. Verdicts for you / engines / you_vs_engines / agree use
+"did the UP picks beat the DOWN picks" (cancels the market's move). you_vs_committee uses the
+committee's own question, beating the S&P 500 (your UP = beat), where the CIO took a view.
 
 | Column | Meaning |
 |---|---|
 | report_id | `date\|group\|horizon` |
-| group | you · engines_same_calls · agree (you and engines same call) · disagree · you_sure_1/2/3 |
+| group | you_vs_engines (headline) · you · engines_same_calls · agree · disagree · you_vs_committee · you_sure_1/2/3 |
 | n_calls / n_periods | judged calls / separate periods they cover |
-| hit_rate_pct | % right (for disagree: % where you were right) |
-| compare_hit_rate_pct, compare_label | the comparison: "always UP" on the same calls (for disagree: % the engines were right) |
-| edge_pct | hit_rate_pct − compare_hit_rate_pct |
-| up_minus_down_pct | average return of UP picks minus DOWN picks, per period (cancels the market's move) |
-| prob_real_pct | one-sided t-test over periods: % sure the edge is above 0 |
+| hit_rate_pct | % right (yours, except engines_same_calls) |
+| compare_hit_rate_pct, compare_label | what it is compared with (always UP; engines' or committee's hit rate on the same calls) |
+| edge_pct | hit_rate_pct − compare_hit_rate_pct (extra info) |
+| up_minus_down_pct | average return of UP picks minus DOWN picks, per period |
+| prob_real_pct | one-sided t-test over periods: % sure the verdict's measure is above 0 |
 | verdict | beats the comparison (≥95%, 6+ periods) · worse than the comparison · no evidence yet |
-| note, date, horizon_days, created_utc | as usual |
+| note | which measure the verdict uses, and why there is none yet |
+| date, horizon_days, created_utc | as usual |
 
 ### RUN_LOG_V3 (code, every job)
 | Column | Meaning |
