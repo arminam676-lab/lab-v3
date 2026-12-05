@@ -10,7 +10,10 @@ Signals (each one is a well-known finding from the finance literature; higher = 
                        (Alpha Vantage; optional, limited to 25 calls a day)
 
 How the points work: for each signal, the holdings are ranked against each other (0 = worst,
-1 = best). A stock's points = 100 x the average of its ranks. Needs at least 3 signals.
+1 = best). A stock's points = 100 x the weighted average of its ranks. Needs at least 3 signals.
+The weights come from config/fundamental_weights.json, set by lab/research/library_weights.py
+from how well each signal worked in 2006-2025 in two published libraries (Chen-Zimmermann and
+Jensen-Kelly-Pedersen), separately for US and UK stocks. Signals that stopped working get 0.
 Accounts come from SEC EDGAR, using only filings that were public before the scoring date.
 
 Status RAW: the points are real, but nobody has yet tested how points turn into a chance of
@@ -29,6 +32,11 @@ from pathlib import Path
 from lab.engines.base import Engine
 
 CACHE = Path(__file__).resolve().parent.parent.parent / "data_cache"
+WEIGHTS_FILE = Path(__file__).resolve().parent.parent.parent / "config" / "fundamental_weights.json"
+
+
+def load_weights(path: Path = WEIGHTS_FILE) -> dict[str, dict[str, float]]:
+    return json.loads(path.read_text())["weights"]
 MAX_ACCOUNTS_AGE_DAYS = 550   # latest annual accounts older than ~18 months -> no score
 SURPRISE_WINDOW_DAYS = 90
 AV_MAX_CALLS = 20             # stay under Alpha Vantage's 25 a day
@@ -177,8 +185,13 @@ def earnings_surprise(quarters: list[dict] | None, cutoff: date) -> float | None
     return None
 
 
-def rank_points(signals: dict[str, dict[str, float]]) -> dict[str, tuple[float, list[tuple[str, float]]]]:
-    """Rank each signal across companies (0 worst .. 1 best); points = 100 x average rank."""
+def rank_points(signals: dict[str, dict[str, float]],
+                weights: dict[str, dict[str, float]] | None = None
+                ) -> dict[str, tuple[float, list[tuple[str, float]]]]:
+    """Rank each signal across companies (0 worst .. 1 best); points = 100 x weighted average rank.
+
+    weights: {ticker: {signal: weight}}; None = every signal counts equally.
+    """
     ranks: dict[str, dict[str, float]] = {t: {} for t in signals}
     names = {n for s in signals.values() for n in s}
     for n in names:
@@ -189,8 +202,14 @@ def rank_points(signals: dict[str, dict[str, float]]) -> dict[str, tuple[float, 
             ranks[t][n] = i / (len(have) - 1)
     out = {}
     for t, r in ranks.items():
-        if len(r) >= MIN_SIGNALS:
-            out[t] = (round(100 * sum(r.values()) / len(r), 1), sorted(r.items(), key=lambda kv: kv[1]))
+        if len(r) < MIN_SIGNALS:
+            continue
+        w = {n: (weights[t].get(n, 0.0) if weights else 1.0) for n in r}
+        total = sum(w.values())
+        if total <= 0:
+            continue
+        pts = round(100 * sum(w[n] * r[n] for n in r) / total, 1)
+        out[t] = (pts, sorted(((n, v) for n, v in r.items() if w[n] > 0), key=lambda kv: kv[1]))
     return out
 
 
@@ -198,10 +217,11 @@ def rank_points(signals: dict[str, dict[str, float]]) -> dict[str, tuple[float, 
 
 class FundamentalEngine(Engine):
     name = "fundamental"
-    version = "0.1.0"
+    version = "0.2.0"
 
-    def __init__(self, edgar=None, earnings=None):
+    def __init__(self, edgar=None, earnings=None, weights=None):
         self.edgar, self.earnings = edgar, earnings   # tests pass fakes in
+        self.weights = weights
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:
         cutoff = date.fromisoformat(asof_date) - timedelta(days=1)
@@ -243,7 +263,9 @@ class FundamentalEngine(Engine):
             signals[t] = s
             notes[t] = f"accounts for year ending {y0}"
 
-        points = rank_points(signals)
+        market_w = self.weights or load_weights()
+        per_stock = {h["ticker"]: market_w["UK" if h.get("market") == "LSE" else "US"] for h in holdings}
+        points = rank_points(signals, {t: per_stock[t] for t in signals})
         rows = []
         for h in holdings:
             t = h["ticker"]
@@ -255,6 +277,7 @@ class FundamentalEngine(Engine):
             weakest, strongest = LABELS[ordered[0][0]], LABELS[ordered[-1][0]]
             rows.append(self.row(
                 asof_date, t, "RAW", raw=pts, data_cutoff=cutoff_s,
-                reason=(f"points {pts:.0f}/100 from {len(ordered)} signals vs other holdings; best: {strongest}; "
-                        f"worst: {weakest}; {notes[t]}; not yet converted to a probability")))
+                reason=(f"points {pts:.0f}/100 from {len(ordered)} signals vs other holdings, weighted by "
+                        f"2006-2025 evidence (Chen-Zimmermann, JKP); best: {strongest}; worst: {weakest}; "
+                        f"{notes[t]}; not yet converted to a probability")))
         return rows

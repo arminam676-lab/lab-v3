@@ -5,3 +5,4 @@ pandas==2.2.3
 scikit-learn==1.9.1
 pytest==9.2.0
 statsmodels==0.15.0
+pyarrow==18.1.0

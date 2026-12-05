@@ -62,10 +62,13 @@ def test_earnings_surprise_window():
 def test_rank_points():
     p = rank_points({"A": {"x": 1, "y": 1, "z": 1}, "B": {"x": 2, "y": 2, "z": 2}, "C": {"x": 3, "y": 3}})
     assert p["A"][0] == 0.0 and p["B"][0] == 66.7 and "C" not in p   # C has only 2 signals
+    w = {"A": {"x": 1, "y": 0, "z": 0}, "B": {"x": 1, "y": 0, "z": 3}}
+    pw = rank_points({"A": {"x": 1, "y": 1, "z": 1}, "B": {"x": 2, "y": 2, "z": 2}}, w)
+    assert pw["B"][0] == 100.0 and [n for n, _ in pw["B"][1]] == ["x", "z"]   # zero-weight signal dropped
 
 
 def test_engine_rows():
-    hold = [{"ticker": "MSFT", "sec_ticker": "MSFT"}, {"ticker": "BP.L", "sec_ticker": "BP"},
+    hold = [{"ticker": "MSFT", "sec_ticker": "MSFT"}, {"ticker": "BP.L", "sec_ticker": "BP", "market": "LSE"},
             {"ticker": "TSM", "sec_ticker": "TSM"}, {"ticker": "RR.L", "sec_ticker": ""},
             {"ticker": "XYZ", "sec_ticker": "XYZ"}]
     asof = "2026-12-04"
@@ -80,3 +83,10 @@ def test_engine_rows():
                    prob_beat_spy_20d=None, raw_score=None) for e in ("quant", "macro", "news") for r in rows]
     full = [dict(r, run_id="r", created_utc="x") for r in rows + others]
     assert validate_rows(full, [h["ticker"] for h in hold], asof) == []
+
+
+def test_weights_file_is_valid():
+    from lab.engines.fundamental import load_weights
+    w = load_weights()
+    for market in ("US", "UK"):
+        assert abs(sum(w[market].values()) - 1) < 0.01 and all(v >= 0 for v in w[market].values())

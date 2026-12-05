@@ -1,0 +1,28 @@
+name: library-weights
+
+# Manual: re-download the free Chen-Zimmermann and JKP factor libraries and recompute the
+# fundamental signal weights. Run when a new library release comes out (about once a year).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weights:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m lab.research.library_weights
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-weights
+          path: |
+            config/fundamental_weights.json
+            docs/library_signal_scoreboard.csv
