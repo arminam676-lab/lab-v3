@@ -181,7 +181,7 @@ def rank_points(signals: dict[str, dict[str, float]]) -> dict[str, tuple[float, 
     """Rank each signal across companies (0 worst .. 1 best); points = 100 x average rank."""
     ranks: dict[str, dict[str, float]] = {t: {} for t in signals}
     names = {n for s in signals.values() for n in s}
-    for n in names:
+    for n in sorted(names):  # fixed order, so tied signals always get the same best/worst label
         have = sorted((s[n], t) for t, s in signals.items() if n in s)
         if len(have) < 2:
             continue

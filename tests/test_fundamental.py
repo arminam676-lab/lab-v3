@@ -80,3 +80,16 @@ def test_engine_rows():
                    prob_beat_spy_20d=None, raw_score=None) for e in ("quant", "macro", "news") for r in rows]
     full = [dict(r, run_id="r", created_utc="x") for r in rows + others]
     assert validate_rows(full, [h["ticker"] for h in hold], asof) == []
+
+
+def test_reason_labels_do_not_change_between_runs():
+    # tied signals used to get best/worst labels in a random order (Python's set order changes per run)
+    import subprocess
+    import sys
+    code = ("from lab.engines.fundamental import rank_points;"
+            "print(rank_points({'A': {'roa': 1, 'low_accruals': 1, 'gross_profitability': 2, 'roa_change': 2},"
+            " 'B': {'roa': 2, 'low_accruals': 2, 'gross_profitability': 1, 'roa_change': 1}}))")
+    outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={"PYTHONHASHSEED": str(seed), "PATH": ""}, cwd=Path(__file__).parent.parent).stdout
+            for seed in range(8)}
+    assert len(outs) == 1
