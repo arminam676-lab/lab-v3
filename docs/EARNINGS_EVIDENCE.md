@@ -1,6 +1,6 @@
 # Earnings surprise: evidence before use
 
-Review: 2026-12-05. Status: **paused** in fundamental v0.3.0, for both forward
+Review: 2026-12-05. Status: **paused** in fundamental v0.4.0, for both forward
 scores and historical replay. The five accounts-based signals continue; their
 available weights are renormalised as before. The published-library earnings
 weight is retained for reference, not used by the engine.
@@ -62,7 +62,8 @@ and weekly report exclude earlier-version fundamental scores and corresponding
 house scores when judging the current input policy. New ENGINE_TRACK rows
 are for the accounts-only policy; prior snapshots and original forecasts
 remain historical records. New learning
-records have explicit `|earnings-paused-v1` IDs, and legacy votes and
+records have explicit `|earnings-paused-v2` IDs (v0.4 expands the accounts
+coverage and changes the cross-sectional ranks; v1 learning records remain historical), and legacy votes and
 calibration are not loaded by the live runner. The default weights apply
 until new policy-compatible weights exist; no old house calibration can
 produce a probability. A fresh research replay is required to judge the
@@ -70,7 +71,7 @@ accounts-only strategy; do not overwrite original live history. Other
 engines' historical scores are unaffected by this specific earnings gate.
 
 Existing brief/review instructions also need to treat only learning IDs
-ending in `|earnings-paused-v1` as current. If no compatible calibration
+ending in `|earnings-paused-v2` as current. If no compatible calibration
 exists, report that fresh calibration is needed; do not cite the legacy
 Brier score. Compare votes only within the current policy. Existing agent
 instructions and schedules are not changed by this patch.
