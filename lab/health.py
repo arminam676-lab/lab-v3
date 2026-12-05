@@ -205,6 +205,9 @@ def main(argv=None) -> int:
         try:
             measured, evidence = inspect_daily(client, a.date, tickers)
             status = {"OK": "success", "PARTIAL": "partial", "FAILED": "failure"}[measured]
+            # Informational only: do not change the published batch's measured status.
+            from lab.event_calendar import upcoming
+            evidence["event_calendar"] = upcoming(a.date, tickers)
             detail = json.dumps(evidence, separators=(",", ":"))
         except Exception as exc:
             status, detail = "failure", f"published batch could not be verified: {type(exc).__name__}"

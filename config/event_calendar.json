@@ -1,0 +1,109 @@
+{
+  "checked_on": "2026-12-05",
+  "events": [
+    {
+      "date": "2026-12-09",
+      "subject": "AVGO",
+      "kind": "EARNINGS",
+      "label": "Fiscal Q4 and FY2026 results; after US close",
+      "status": "ANNOUNCED",
+      "source_url": "https://investors.broadcom.com/node/64841/pdf"
+    },
+    {
+      "date": "2026-12-09",
+      "subject": "FED",
+      "kind": "RATE_DECISION",
+      "label": "FOMC policy decision (meeting Dec 8–9)",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+    },
+    {
+      "date": "2026-12-10",
+      "subject": "TSM",
+      "kind": "EX_DIVIDEND",
+      "label": "Q2 2026 dividend; US ADR",
+      "status": "ANNOUNCED",
+      "source_url": "https://investor.tsmc.com/english/dividends/2q26"
+    },
+    {
+      "date": "2026-12-17",
+      "subject": "BOE",
+      "kind": "RATE_DECISION",
+      "label": "MPC decision",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+    },
+    {
+      "date": "2026-12-17",
+      "subject": "ECB",
+      "kind": "RATE_DECISION",
+      "label": "Monetary policy meeting decision day",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+    },
+    {
+      "date": "2026-12-17",
+      "subject": "MU",
+      "kind": "EARNINGS",
+      "label": "Fiscal Q1 results; conference call at 2:30 p.m. Mountain time",
+      "status": "ANNOUNCED",
+      "source_url": "https://investors.micron.com/news/press-release/2026/Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"
+    },
+    {
+      "date": "2027-01-27",
+      "subject": "FED",
+      "kind": "RATE_DECISION",
+      "label": "FOMC scheduled decision day",
+      "status": "TENTATIVE",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+    },
+    {
+      "date": "2027-02-04",
+      "subject": "BOE",
+      "kind": "RATE_DECISION",
+      "label": "MPC decision",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+    },
+    {
+      "date": "2027-02-04",
+      "subject": "ECB",
+      "kind": "RATE_DECISION",
+      "label": "Monetary policy meeting decision day",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+    },
+    {
+      "date": "2027-02-18",
+      "subject": "MSFT",
+      "kind": "EX_DIVIDEND",
+      "label": "Quarterly dividend",
+      "status": "ANNOUNCED",
+      "source_url": "https://news.microsoft.com/source/2026/12/02/microsoft-announces-quarterly-dividend-30/"
+    },
+    {
+      "date": "2027-03-17",
+      "subject": "FED",
+      "kind": "RATE_DECISION",
+      "label": "FOMC scheduled decision day",
+      "status": "TENTATIVE",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+    },
+    {
+      "date": "2027-03-18",
+      "subject": "BOE",
+      "kind": "RATE_DECISION",
+      "label": "MPC decision",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+    },
+    {
+      "date": "2027-03-18",
+      "subject": "ECB",
+      "kind": "RATE_DECISION",
+      "label": "Monetary policy meeting decision day",
+      "status": "ANNOUNCED",
+      "source_url": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+    }
+  ]
+}
