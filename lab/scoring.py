@@ -155,3 +155,45 @@ def new_weights(track: list[dict], day: str, now: str, horizon: int = 20) -> dic
     return {"weights_id": day, "date": day, **w, "evidence_share": round(share, 3),
             "rule": "vote = (1-s) x 25% + s x evidence vote; evidence vote ~ max(0, avg 20-day rank corr), "
                     f"back-test days count half; s = days/(days+{PRIOR_DAYS})", "created_utc": now}
+
+
+CALIBRATION_COLUMNS = ["calibration_id", "date", "intercept", "slope", "n_fit", "n_test", "brier_test",
+                       "brier_test_coinflip", "usable", "created_utc"]
+MIN_CALIBRATION = 300
+
+
+def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict | None:
+    """Fit chance(beat S&P over 20 days) = 1 / (1 + exp(-(a + b x))), x = (house score - 50) / 50.
+
+    Fitted on the older 70% of dates and tested on the newest 30%: usable only if the test Brier
+    beats always saying 50%. A mild penalty (C=1) keeps the slope modest on small samples.
+    """
+    from sklearn.linear_model import LogisticRegression
+
+    ex = _excess(outs)
+    pts = sorted((r["asof_date"], (float(r["raw_score"]) - 50) / 50, 1 if ex[(r["asof_date"], r["ticker"], 20)] > 0 else 0)
+                 for r in house if r.get("raw_score") not in (None, "") and (r["asof_date"], r["ticker"], 20) in ex)
+    if len(pts) < MIN_CALIBRATION:
+        return None
+    dates = sorted({p[0] for p in pts})
+    cut = dates[int(len(dates) * 0.7)]
+    fit = [p for p in pts if p[0] < cut]
+    test = [p for p in pts if p[0] >= cut]
+    if len({p[2] for p in fit}) < 2 or not test:
+        return None
+    m = LogisticRegression(C=1.0).fit([[p[1]] for p in fit], [p[2] for p in fit])
+    prob = m.predict_proba([[p[1]] for p in test])[:, 1]
+    brier = float(np.mean([(q - p[2]) ** 2 for q, p in zip(prob, test)]))
+    coin = float(np.mean([(0.5 - p[2]) ** 2 for p in test]))
+    final = LogisticRegression(C=1.0).fit([[p[1]] for p in pts], [p[2] for p in pts])   # refit on all for use
+    return {"calibration_id": day, "date": day, "intercept": round(float(final.intercept_[0]), 5),
+            "slope": round(float(final.coef_[0][0]), 5), "n_fit": len(fit), "n_test": len(test),
+            "brier_test": round(brier, 5), "brier_test_coinflip": round(coin, 5),
+            "usable": "YES" if brier < coin else "NO", "created_utc": now}
+
+
+def house_probability(house_score, cal: dict | None) -> float | None:
+    if cal is None or house_score in (None, "") or str(cal.get("usable")) != "YES":
+        return None
+    x = (float(house_score) - 50) / 50
+    return round(100 / (1 + np.exp(-(float(cal["intercept"]) + float(cal["slope"]) * x))), 1)

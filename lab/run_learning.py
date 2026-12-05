@@ -16,8 +16,8 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from lab.run_books import read_tab
-from lab.scoring import (OUTCOME_COLUMNS, TRACK_COLUMNS, WEIGHT_COLUMNS, decision_track, engine_track,
-                         new_weights, outcomes)
+from lab.scoring import (CALIBRATION_COLUMNS, OUTCOME_COLUMNS, TRACK_COLUMNS, WEIGHT_COLUMNS, calibrate,
+                         decision_track, engine_track, new_weights, outcomes)
 from lab.universe import load_holdings
 
 
@@ -27,15 +27,32 @@ def house_rows(cards: list[dict]) -> list[dict]:
              "raw_score": c.get("house_score"), "prob_beat_spy_20d": None} for c in cards]
 
 
+def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[dict]:
+    """Rebuild the back-test's house scores (equal votes, no news) from BACKTEST_SCORES."""
+    from lab.combiner import build_cards
+    by_day: dict[str, list[dict]] = {}
+    for r in bt_rows:
+        r = dict(r, asof_date=str(r["asof_date"]))
+        by_day.setdefault(r["asof_date"], []).append(r)
+    out = []
+    for d, rows in by_day.items():
+        cards = build_cards(rows, holdings, d, "BACKTEST", now, history=None,
+                            weights={"quant": 1 / 3, "fundamental": 1 / 3, "macro": 1 / 3, "news": 0.0})
+        out += house_rows(cards)
+    return out
+
+
 def run(day: str, client, history, now: str, reweight: bool) -> dict:
     holdings = load_holdings()
     scores = [dict(s, asof_date=str(s["asof_date"])) for s in read_tab(client, "ENGINE_SCORES")]
     cards = read_tab(client, "CARDS")
+    bt_house = backtest_house(read_tab(client, "BACKTEST_SCORES"), holdings, now)
     decisions = read_tab(client, "DECISIONS")
     stored = read_tab(client, "OUTCOMES")
     spy_days = history["SPY"].index
     score_dates = {}
-    for d in sorted({s["asof_date"] for s in scores} | {str(c["asof_date"]) for c in cards}):
+    for d in sorted({s["asof_date"] for s in scores} | {str(c["asof_date"]) for c in cards}
+                    | {h["asof_date"] for h in bt_house}):
         before = spy_days[spy_days < pd.Timestamp(d)]
         if len(before):
             score_dates[d] = before[-1].strftime("%Y-%m-%d")
@@ -46,7 +63,8 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
     latest_bt = {}
     for t in backtest:                                   # newest back-test record per engine and horizon
         latest_bt[(t["who"], int(t["horizon_days"]))] = t
-    result = {"outcomes": new, "track": track, "weights": None}
+    result = {"outcomes": new, "track": track, "weights": None,
+              "calibration": calibrate(bt_house + house_rows(cards), all_out, day, now)}
     if reweight or pd.Timestamp(day).dayofweek == 0 or not read_tab(client, "COMBINER_WEIGHTS"):
         result["weights"] = new_weights(track + list(latest_bt.values()), day, now)
     return result
@@ -69,6 +87,10 @@ def main(argv=None) -> int:
     for t in r["track"]:
         if t["horizon_days"] == 20:
             print(f"{t['who']:<12} n={t['n_forecasts']:<5} corr={t['avg_rank_corr']} hit={t['hit_rate_pct']} {t['note']}")
+    if r["calibration"]:
+        write_rows("CALIBRATION", CALIBRATION_COLUMNS, [r["calibration"]], "calibration_id", client)
+        c = r["calibration"]
+        print(f"calibration: usable={c['usable']} test Brier {c['brier_test']} vs coin flip {c['brier_test_coinflip']}")
     if r["weights"]:
         write_rows("COMBINER_WEIGHTS", WEIGHT_COLUMNS, [r["weights"]], "weights_id", client)
         w = r["weights"]

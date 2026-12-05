@@ -10,7 +10,8 @@ Plain words:
 3. The card also says how many engines are above the middle, how much they disagree, the
    engine with the strongest opinion and its reason, the quant engine's probability, and a
    risk level from the last 20 days of price swings.
-The house score is NOT a probability yet; calibration comes with back-testing.
+house_prob_beat_spy_20d turns the house score into a chance of beating the S&P 500 over 20 days,
+using the newest CALIBRATION row, but only when that calibration beat a coin flip on held-out data.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ CARD_COLUMNS = [
     "disagreement", "strongest_engine", "strongest_reason", "quant_prob_beat_spy_20d",
     "quant_rank", "fundamental_rank", "macro_rank", "news_rank",
     "vol_20d_pct", "risk_level", "weights", "combiner_version", "run_id", "created_utc",
+    "house_prob_beat_spy_20d",
 ]
 
 
@@ -64,8 +66,9 @@ def volatility_20d(history: dict[str, pd.DataFrame] | None, holding: dict, cutof
 
 
 def build_cards(rows: list[dict], holdings: list[dict], asof_date: str, run_id: str, created_utc: str,
-                history: dict[str, pd.DataFrame] | None = None, weights: dict[str, float] | None = None
-                ) -> list[dict]:
+                history: dict[str, pd.DataFrame] | None = None, weights: dict[str, float] | None = None,
+                calibration: dict | None = None) -> list[dict]:
+    from lab.scoring import house_probability
     weights = weights or load_weights()
     ranks = engine_ranks(rows)
     by_key = {(r["engine"], r["ticker"]): r for r in rows}
@@ -101,5 +104,6 @@ def build_cards(rows: list[dict], holdings: list[dict], asof_date: str, run_id: 
             "combiner_version": VERSION,
             "run_id": run_id,
             "created_utc": created_utc,
+            "house_prob_beat_spy_20d": house_probability(house, calibration),
         })
     return cards
