@@ -1,7 +1,8 @@
 name: weekly-report
 
 # Saturdays 08:30 UTC: the engine report card (lab/report_card.py) -> ENGINE_REPORT tab,
-# ready for the Saturday weekly review. Then HUMAN_REPORT: Armin's calls vs the engines. Judging only: it changes no votes and no calibration.
+# ready for the Saturday weekly review. Then HUMAN_REPORT and a descriptive postmortem receipt.
+# Judging only: changes no weights, forecasts, calibration or decisions.
 on:
   schedule:
     - cron: "30 8 * * 6"
@@ -35,5 +36,10 @@ jobs:
       - name: Your calls vs the engines (HUMAN_REPORT)
         if: always() && steps.google.outcome == 'success'
         run: python -m lab.human_calls --date "$(date -u +%Y-%m-%d)"
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+      - name: Review matured original misses (RUN_LOG_V3)
+        if: always() && steps.google.outcome == 'success'
+        run: python -m lab.postmortem --date "$(date -u +%Y-%m-%d)"
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}

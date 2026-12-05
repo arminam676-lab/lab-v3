@@ -50,4 +50,6 @@ Operational checks and missing-run diagnosis: [monitoring](docs/MONITORING.md).
 
 Upcoming earnings, ex-dividend dates and central-bank decisions: [event calendar](docs/EVENT_CALENDAR.md) (partial, manually verified, context only).
 
+The existing weekly workflow also provides [descriptive post-mortems](docs/WEEKLY_POSTMORTEMS.md) from original live forecasts and fully matured outcomes. No tuning.
+
 Changes are logged in `CHANGELOG.md`.
