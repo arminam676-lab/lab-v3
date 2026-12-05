@@ -13,3 +13,4 @@
 - Macro engine v0.1: 3-state Markov model on VIX since 2005 (calm/normal/stressed; filtered, no hindsight) + each stock's average 20-day return vs S&P in stressed vs other markets; reason names the macro factor (rates, oil, dollar, fear, credit) each stock moved with most over the past year. RAW points.
 - Price history is downloaded once per run and shared by all engines.
 - News engine v0.1: fixed formula over NEWS_FORMS rows filled by a ChatGPT agent (direction x magnitude x novelty x not-yet-priced x confidence x age decay, last 7 days, before the scoring date). Stocks with no stories get NO_DATA. Agent instructions in agents/news_reader_chatgpt.md. NEWS_FORMS tab created in the Sheet.
+- Step 2a: each run writes its rows to the Sheet's ENGINE_SCORES tab (header checked first; re-runs overwrite the same rows; new rows appended with no gaps; every row read back and compared).

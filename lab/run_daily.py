@@ -20,7 +20,8 @@ from lab.universe import load_holdings
 OUT_DIR = Path(__file__).resolve().parent.parent / "outputs" / "engine_scores"
 
 
-def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = None) -> Path:
+def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = None,
+        to_sheet: bool = False) -> Path:
     holdings = holdings if holdings is not None else load_holdings()
     tickers = [h["ticker"] for h in holdings]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -47,14 +48,19 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
         w.writeheader()
         for r in rows:
             w.writerow({k: ("" if r[k] is None else r[k]) for k in COLUMNS})
+    if to_sheet:
+        from lab.sheet_writer import write_scores
+        result = write_scores(rows)
+        print(f"ENGINE_SCORES sheet: {result['added']} rows added, {result['updated']} updated, all read back OK")
     return path
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--date", required=True, help="trading day, YYYY-MM-DD")
+    p.add_argument("--sheet", action="store_true", help="also write the rows to the Sheet's ENGINE_SCORES tab")
     args = p.parse_args(argv)
-    path = run(args.date)
+    path = run(args.date, to_sheet=args.sheet)
     print(f"wrote {path}")
     return 0
 
