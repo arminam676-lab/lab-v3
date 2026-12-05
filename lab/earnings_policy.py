@@ -1,11 +1,12 @@
 """Do not carry old, potentially unverified earnings-based evidence into the accounts-only model.
 
-The current policy intentionally has no earnings-surprise scoring input. Old forecasts remain
+The current policy intentionally has no earnings-surprise scoring input and includes
+reviewed annual issuer reports. The expanded rank universe changes the model inputs. Old forecasts remain
 in the historical tables; they are not evidence for the new fundamental or house score.
 """
 from lab.engines.fundamental import FundamentalEngine
 
-POLICY_SUFFIX = "|earnings-paused-v1"
+POLICY_SUFFIX = "|earnings-paused-v2"
 
 
 def current_scores(scores: list[dict], house: list[dict]) -> list[dict]:

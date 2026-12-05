@@ -56,11 +56,11 @@ def test_engine_rows():
             {"ticker": "TSM", "sec_ticker": "TSM"}, {"ticker": "RR.L", "sec_ticker": ""},
             {"ticker": "XYZ", "sec_ticker": "XYZ"}]
     asof = "2026-12-04"
-    rows = FundamentalEngine(edgar=FakeEdgar()).score(asof, hold)
+    rows = FundamentalEngine(edgar=FakeEdgar(), issuer_accounts={}).score(asof, hold)
     by = {r["ticker"]: r for r in rows}
     assert by["MSFT"]["status"] == "RAW" and by["BP.L"]["status"] == "RAW"
     assert "earnings surprise paused" in by["MSFT"]["reason"]
-    assert by["MSFT"]["engine_version"] == "0.3.0"
+    assert by["MSFT"]["engine_version"] == "0.4.0"
     assert by["MSFT"]["prob_beat_spy_20d"] is None and 0 <= by["MSFT"]["raw_score"] <= 100
     assert by["TSM"]["status"] == "NO_DATA" and "old" in by["TSM"]["reason"]
     assert "not an SEC filer" in by["RR.L"]["reason"]
@@ -84,7 +84,7 @@ def test_uk_company_scored_from_bloomberg():
     bb = {"RR.L": [dict(ticker="RR.L", fiscal_year_end=y + "-12-31", announced=a, total_assets=ta, net_income=ni,
                         revenue="17800", cost_of_revenue="13000", gross_profit="", cfo="3500", currency="GBP")
                    for y, a, ta, ni in (("2024", "2025-02-27", "35000", "2500"), ("2025", "2026-02-26", "38000", "3000"))]}
-    rows = FundamentalEngine(edgar=FakeEdgar(), bloomberg=bb).score("2026-12-04", hold)
+    rows = FundamentalEngine(edgar=FakeEdgar(), bloomberg=bb, issuer_accounts={}).score("2026-12-04", hold)
     rr = {r["ticker"]: r for r in rows}["RR.L"]
     assert rr["status"] == "RAW" and "Bloomberg accounts for year ending 2025-12-31" in rr["reason"]
 

@@ -10,7 +10,7 @@ Every trading day, four engines look at each holding and answer one question:
 | Engine | Looks at | Status |
 |---|---|---|
 | quant | price and volume patterns (Qlib + LightGBM) | v0.2 rough (honest purged checks + placebo) |
-| fundamental | company accounts (SEC EDGAR, Bloomberg); earnings surprise paused | v0.3 rough (points, not yet a probability) |
+| fundamental | company accounts (SEC EDGAR, reviewed public issuer reports, Bloomberg); earnings surprise paused | v0.4 rough (points, not yet a probability) |
 | macro | market mood (VIX regimes) and how each stock behaves in it; FRED | v0.1 rough (points) |
 | news | news stories: ChatGPT fills a fixed form, a formula scores it | v0.1 rough (points) |
 
