@@ -1,4 +1,4 @@
-"""Fundamental engine v0.1: a points formula from published, replicated company signals.
+"""Fundamental engine v0.3: a points formula from published, replicated company signals.
 
 Signals (each one is a well-known finding from the finance literature; higher = better):
   gross_profitability  gross profit / total assets              (Novy-Marx 2013)
@@ -6,8 +6,7 @@ Signals (each one is a well-known finding from the finance literature; higher = 
   roa_change           this year's ROA minus last year's          (improving business)
   low_accruals         -(net income - operating cash flow) / assets   (Sloan 1996: cash-backed profits)
   low_asset_growth     -(asset growth over the year)              (investment factor, Cooper et al. 2008)
-  earnings_surprise    last quarter's reported EPS vs analysts' estimate, if reported in the last 90 days
-                       (Alpha Vantage; optional, limited to 25 calls a day)
+  earnings_surprise    PAUSED pending independently verified, point-in-time estimate coverage
 
 How the points work: for each signal, the holdings are ranked against each other (0 = worst,
 1 = best). A stock's points = 100 x the weighted average of its ranks. Needs at least 3 signals.
@@ -24,23 +23,20 @@ from __future__ import annotations
 import json
 import os
 import time
-import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
 from lab.engines.base import Engine
 
-CACHE = Path(__file__).resolve().parent.parent.parent / "data_cache"
 WEIGHTS_FILE = Path(__file__).resolve().parent.parent.parent / "config" / "fundamental_weights.json"
 
 
 def load_weights(path: Path = WEIGHTS_FILE) -> dict[str, dict[str, float]]:
     return json.loads(path.read_text())["weights"]
+
+
 MAX_ACCOUNTS_AGE_DAYS = 550   # latest annual accounts older than ~18 months -> no score
-SURPRISE_WINDOW_DAYS = 90
-AV_MAX_CALLS = 15             # stay under Alpha Vantage's 25 a day (6 more go to splits/dividends)
-AV_REFRESH_DAYS = 7
 MIN_SIGNALS = 3
 
 CONCEPTS = {
@@ -58,10 +54,10 @@ CONCEPTS = {
 FLOW = {"net_income", "cfo", "gross_profit", "revenue", "cost_of_revenue"}
 LABELS = {"gross_profitability": "gross profitability", "roa": "return on assets",
           "roa_change": "improving profitability", "low_accruals": "cash-backed profits",
-          "low_asset_growth": "low asset growth", "earnings_surprise": "latest earnings surprise"}
+          "low_asset_growth": "low asset growth"}
 
 
-# ---------- data fetching (SEC EDGAR, Alpha Vantage) ----------
+# ---------- data fetching (SEC EDGAR) ----------
 
 def _get_json(url: str, headers: dict | None = None) -> dict:
     req = urllib.request.Request(url, headers=headers or {})
@@ -83,31 +79,6 @@ class EdgarClient:
     def facts(self, cik: int) -> dict:
         time.sleep(0.15)  # SEC asks for at most 10 requests a second
         return _get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", self.h)
-
-
-class AlphaVantageEarnings:
-    """Last reported quarter's EPS surprise, cached on disk so each ticker is fetched at most weekly."""
-
-    def __init__(self, key: str, cache_dir: Path = CACHE / "av_earnings"):
-        self.key, self.dir, self.calls = key, cache_dir, 0
-        self.dir.mkdir(parents=True, exist_ok=True)
-
-    def quarters(self, ticker: str, today: date) -> list[dict] | None:
-        f = self.dir / f"{ticker}.json"
-        if f.exists():
-            cached = json.loads(f.read_text())
-            if (today - date.fromisoformat(cached["fetched"])).days < AV_REFRESH_DAYS:
-                return cached["quarterlyEarnings"]
-        if not self.key or self.calls >= AV_MAX_CALLS:
-            return json.loads(f.read_text())["quarterlyEarnings"] if f.exists() else None
-        self.calls += 1
-        q = urllib.parse.urlencode({"function": "EARNINGS", "symbol": ticker, "apikey": self.key})
-        d = _get_json(f"https://www.alphavantage.co/query?{q}")
-        if "quarterlyEarnings" not in d:   # daily limit or unknown ticker: keep any old copy
-            self.calls = AV_MAX_CALLS if "rate limit" in str(d).lower() else self.calls
-            return json.loads(f.read_text())["quarterlyEarnings"] if f.exists() else None
-        f.write_text(json.dumps({"fetched": today.isoformat(), "quarterlyEarnings": d["quarterlyEarnings"]}))
-        return d["quarterlyEarnings"]
 
 
 # ---------- turning filings into signals (point in time) ----------
@@ -177,18 +148,6 @@ def signals_from_values(v: dict[str, dict[date, float]], cutoff: date) -> tuple[
     return s, "", y0
 
 
-def earnings_surprise(quarters: list[dict] | None, cutoff: date) -> float | None:
-    for q in quarters or []:
-        try:
-            reported = date.fromisoformat(q["reportedDate"])
-            surprise = float(q["surprisePercentage"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if reported <= cutoff:
-            return surprise if (cutoff - reported).days <= SURPRISE_WINDOW_DAYS else None
-    return None
-
-
 def rank_points(signals: dict[str, dict[str, float]],
                 weights: dict[str, dict[str, float]] | None = None
                 ) -> dict[str, tuple[float, list[tuple[str, float]]]]:
@@ -221,10 +180,10 @@ def rank_points(signals: dict[str, dict[str, float]],
 
 class FundamentalEngine(Engine):
     name = "fundamental"
-    version = "0.2.0"
+    version = "0.3.0"
 
-    def __init__(self, edgar=None, earnings=None, weights=None, bloomberg=None):
-        self.edgar, self.earnings = edgar, earnings   # tests pass fakes in
+    def __init__(self, edgar=None, weights=None, bloomberg=None):
+        self.edgar = edgar   # tests pass fakes in
         self.weights = weights
         self.bloomberg = bloomberg                     # {ticker: rows}; None = read data/bloomberg/
 
@@ -237,8 +196,6 @@ class FundamentalEngine(Engine):
                 return [self.row(asof_date, h["ticker"], "NO_DATA", reason="SEC_USER_AGENT secret missing")
                         for h in holdings]
             self.edgar = EdgarClient(ua)
-        if self.earnings is None:
-            self.earnings = AlphaVantageEarnings(os.environ.get("ALPHAVANTAGE_API_KEY", ""))
 
         if self.bloomberg is None:
             from lab.data.bloomberg import load_accounts
@@ -273,12 +230,6 @@ class FundamentalEngine(Engine):
             if why:
                 notes[t] = why
                 continue
-            try:
-                surprise = earnings_surprise(self.earnings.quarters(sec, date.today()), cutoff)
-            except Exception:
-                surprise = None
-            if surprise is not None:
-                s["earnings_surprise"] = surprise
             signals[t] = s
             notes[t] = f"accounts for year ending {y0}"
 
@@ -298,5 +249,5 @@ class FundamentalEngine(Engine):
                 asof_date, t, "RAW", raw=pts, data_cutoff=cutoff_s,
                 reason=(f"points {pts:.0f}/100 from {len(ordered)} signals vs other holdings, weighted by "
                         f"2006-2025 evidence (Chen-Zimmermann, JKP); best: {strongest}; worst: {weakest}; "
-                        f"{notes[t]}; not yet converted to a probability")))
+                        f"{notes[t]}; earnings surprise paused (unverified estimate timing); not yet converted to a probability")))
         return rows

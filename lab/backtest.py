@@ -3,7 +3,7 @@
 For every 5th trading day in the price history (once there is enough history to train on),
 each engine scores the holdings using only what was known then:
   quant        trains only on days whose 20-day result was known before that day
-  fundamental  uses only SEC filings filed before that day (Alpha Vantage: cached data only)
+  fundamental  uses only accounts public before that day (earnings surprise paused)
   macro        uses VIX and FRED data up to that day
   news         has no past news forms, so it sits out
 Then the same scoring as the live system measures who was right (rank correlation with the
@@ -36,19 +36,6 @@ from lab.universe import load_holdings
 MIN_TRAIN_DAYS = 260
 
 
-class CacheOnlyEarnings:
-    """Alpha Vantage earnings from the local cache only (the back-test spends no API calls)."""
-
-    def __init__(self):
-        from lab.engines.fundamental import CACHE
-        self.dir = CACHE / "av_earnings"
-
-    def quarters(self, ticker, today):
-        import json
-        f = self.dir / f"{ticker}.json"
-        return json.loads(f.read_text())["quarterlyEarnings"] if f.exists() else None
-
-
 class CachedEdgar:
     def __init__(self, inner):
         self.inner, self._facts = inner, {}
@@ -72,7 +59,7 @@ def run(history, holdings, macro, edgar, every: int, now: str, log=print) -> tup
     start, _ = load_holdout()
     history = {t: df.loc[df.index < pd.Timestamp(start)] for t, df in history.items()}
     macro = {t: series.loc[series.index < pd.Timestamp(start)] for t, series in macro.items()}
-    quant, fund = QuantEngine(history=history, placebo=False), FundamentalEngine(edgar=edgar, earnings=CacheOnlyEarnings())
+    quant, fund = QuantEngine(history=history, placebo=False), FundamentalEngine(edgar=edgar)
     mac = MacroEngine(history=history, macro=macro)
     cal = history["SPY"].index
     all_rows, house = [], []

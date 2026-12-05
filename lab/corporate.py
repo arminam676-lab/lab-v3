@@ -11,7 +11,7 @@
   fit, the dividend is skipped and flagged.
 
 Calls: each ticker is refreshed at most every 7 days, at most MAX_CALLS calls a run (2 per ticker),
-so together with earnings the lab stays under Alpha Vantage's 25 calls a day.
+so the lab stays under Alpha Vantage's 25 calls a day.
 """
 from __future__ import annotations
 

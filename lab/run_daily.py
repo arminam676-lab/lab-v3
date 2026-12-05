@@ -63,12 +63,13 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
         try:
             from lab.run_books import read_tab
             from lab.sheet_writer import SheetsClient
-            w = read_tab(SheetsClient(), "COMBINER_WEIGHTS")
+            from lab.earnings_policy import current_learning
+            w = current_learning(read_tab(SheetsClient(), "COMBINER_WEIGHTS"), "weights_id")
             if w:
                 last = w[-1]
                 weights = {e: float(last[e]) for e in ("quant", "fundamental", "macro", "news")}
                 print(f"engine votes from COMBINER_WEIGHTS {last['date']}: {weights}")
-            cal = read_tab(SheetsClient(), "CALIBRATION")
+            cal = current_learning(read_tab(SheetsClient(), "CALIBRATION"), "calibration_id")
             if cal:
                 calibration = cal[-1]
                 print(f"calibration {calibration['date']}: usable={calibration['usable']}")
