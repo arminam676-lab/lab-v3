@@ -44,6 +44,7 @@ def _inst(ticker: str) -> str:
 
 def build_panel(history: dict[str, pd.DataFrame], holdings: list[dict], cutoff: pd.Timestamp):
     """USD daily bars for every holding with full OHLCV, on the US (SPY) trading calendar, up to cutoff."""
+    from lab.data.history import quarantined
     spy = history[SPY].loc[:cutoff]
     cal = spy.index
     fx = history[FX]["close"].reindex(cal, method="ffill") if FX in history else None
@@ -54,13 +55,16 @@ def build_panel(history: dict[str, pd.DataFrame], holdings: list[dict], cutoff: 
         if df is None:
             skipped[t] = "no price history in the Sheet"
             continue
+        if quarantined(df, cutoff):
+            skipped[t] = "latest price bar failed HISTORY quality checks"
+            continue
         if df[["open", "high", "low", "volume"]].isna().all().any():
             skipped[t] = "history has closing prices only (needs open/high/low/volume)"
             continue
         df = df.loc[:cutoff].reindex(cal, method="ffill", limit=3)
         if h.get("currency") == "GBX":
-            if fx is None:
-                skipped[t] = "no GBP/USD history to convert pence to dollars"
+            if fx is None or pd.isna(fx.loc[cutoff]):
+                skipped[t] = "no valid GBP/USD close to convert pence to dollars"
                 continue
             for c in ("open", "high", "low", "close"):
                 df[c] = df[c] / 100.0 * fx
@@ -213,7 +217,7 @@ def describe_fit(fit: dict) -> str:
 
 class QuantEngine(Engine):
     name = "quant"
-    version = "0.2.1"
+    version = "0.2.2"
 
     def __init__(self, history: dict[str, pd.DataFrame] | None = None, placebo: bool = True):
         self._history = history  # tests pass history in; live runs read the Sheet
@@ -240,6 +244,10 @@ class QuantEngine(Engine):
             return [self.row(asof_date, h["ticker"], "NO_DATA", reason=f"price history stale (last {cutoff_s})",
                              data_cutoff=cutoff_s) for h in holdings]
 
+        from lab.data.history import quarantined
+        if quarantined(history[SPY], cutoff):
+            return [self.row(asof_date, h["ticker"], "NO_DATA", reason="SPY cutoff bar failed HISTORY quality checks",
+                             data_cutoff=cutoff_s) for h in holdings]
         cal, panel, skipped = build_panel(history, holdings, cutoff)
         with tempfile.TemporaryDirectory() as tmp:
             dump_qlib(cal, panel, Path(tmp))
@@ -275,5 +283,5 @@ class QuantEngine(Engine):
             rows.append(self.row(
                 asof_date, t, "OK", prob=round(float(p) * 100, 1), data_cutoff=cutoff_s,
                 reason=(f"Qlib Alpha158 + LightGBM; trained on {fit['n_train']} stock-days to "
-                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2.1, small data")[:300]))
+                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2.2, small data")[:300]))
         return rows

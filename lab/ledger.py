@@ -17,6 +17,7 @@ pence x GBP/USD / 100. Units = dollars / fill price; EXIT sells every unit held.
 from __future__ import annotations
 
 import csv
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -44,9 +45,11 @@ def load_start(path: Path = ROOT / "config" / "book_start.csv") -> dict[str, dic
 
 def usd_bar(history: dict[str, pd.DataFrame], holding: dict, day: pd.Timestamp, field: str) -> float | None:
     df = history.get(holding.get("price_ticker", ""))
-    if df is None or day not in df.index or pd.isna(df.loc[day, field]):
+    if df is None or day not in df.index or field not in df or pd.isna(df.loc[day, field]):
         return None
     v = float(df.loc[day, field])
+    if not math.isfinite(v) or v <= 0:
+        return None
     if holding.get("currency") == "GBX":
         fx = history.get(FX)
         if fx is None:
@@ -54,8 +57,11 @@ def usd_bar(history: dict[str, pd.DataFrame], holding: dict, day: pd.Timestamp, 
         rate = fx["close"].loc[:day]
         if rate.empty:
             return None
-        v = v / 100.0 * float(rate.iloc[-1])
-    return v
+        fx_rate = float(rate.iloc[-1])
+        if not math.isfinite(fx_rate) or fx_rate <= 0:
+            return None
+        v = v / 100.0 * fx_rate
+    return v if math.isfinite(v) and v > 0 else None
 
 
 def last_close_usd(history: dict[str, pd.DataFrame], holding: dict, upto: pd.Timestamp) -> tuple[float | None, str]:
@@ -286,7 +292,11 @@ def trend_signal(history: dict[str, pd.DataFrame], holding: dict, upto: pd.Times
     df = history.get(holding.get("price_ticker", ""))
     if df is None:
         return None, "no price history"
-    c = df["close"].loc[:upto].dropna()
+    from lab.data.history import quarantined
+    visible = df.loc[:upto]
+    if not visible.empty and quarantined(df, visible.index[-1]):
+        return None, "latest price bar failed HISTORY quality checks"
+    c = visible["close"].dropna()
     if len(c) < TREND_DAYS:
         return None, f"only {len(c)} closes"
     avg = float(c.iloc[-TREND_DAYS:].mean())

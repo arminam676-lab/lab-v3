@@ -37,7 +37,7 @@ WEIGHT_COLUMNS = ["weights_id", "date", "quant", "fundamental", "macro", "news",
                   "rule", "created_utc"]
 
 
-OUTCOME_METHOD = "v2"   # v2 = from the next open a trade could get; older rows (no suffix) used the prior close
+OUTCOME_METHOD = "v2q1"   # v2 return convention, with validated price-bar inputs
 
 
 def outcome_id(day: str, ticker: str, horizon: int) -> str:
@@ -54,11 +54,18 @@ def _first_open_usd(history, hold: dict, session: pd.Timestamp | None, cutoff: p
     Holdings with no open price (e.g. ETH, closes only) fall back to the last close before the
     decision, marked by from_date being that earlier day."""
     from lab.ledger import usd_bar
+    from lab.data.history import quarantined
     df = history.get(hold.get("price_ticker", ""))
+    if quarantined(df, session) or quarantined(df, cutoff):
+        return None, ""  # never substitute a prior close for a known corrupt bar
     if session is not None and df is not None and "open" in df.columns:
         p = usd_bar(history, hold, session, "open")
         if p is not None and p > 0:
             return p, session.strftime("%Y-%m-%d")
+        if session in df.index and pd.notna(df.loc[session, "open"]):
+            # There was a reported open, but it could not be valued in USD
+            # (e.g. a quarantined GBP/USD bar). Never use yesterday's close instead.
+            return None, ""
     return last_close_usd(history, hold, cutoff)
 
 
@@ -76,6 +83,7 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
     because no trade could have caught it.
     """
     from lab.ledger import fill_session, usd_bar
+    from lab.data.history import quarantined
     spy_hold = {"ticker": "SPY", "price_ticker": "SPY", "currency": "USD", "market": "US"}
     spy = history["SPY"]["close"]
     cal = spy.index
@@ -85,11 +93,13 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
         if c not in cal:
             continue
         f_spy = fill_session(history, spy_hold, day)
-        if f_spy is None or f_spy <= c:
+        if f_spy is None or f_spy <= c or quarantined(history["SPY"], f_spy) or quarantined(history["SPY"], c):
             continue
         i = cal.get_loc(f_spy)
         s0 = usd_bar(history, spy_hold, f_spy, "open") if "open" in history["SPY"] else None
         s0, s0_day = (s0, f_spy) if s0 else (float(spy.loc[c]), c)
+        if not np.isfinite(s0) or s0 <= 0:
+            continue
         for h in HORIZONS:
             if i + h - 1 >= len(cal):
                 continue
@@ -102,8 +112,10 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
                     continue                  # stored and complete
                 hold_m = dict(hold, market=hold.get("market") or "US")
                 p0, d0 = _first_open_usd(history, hold_m, fill_session(history, hold_m, day), c)
+                if quarantined(history.get(hold.get("price_ticker", "")), end):
+                    continue  # a known corrupt endpoint is not a holiday
                 p1, d1 = last_close_usd(history, hold, end)
-                if p0 is None or p1 is None:
+                if p0 is None or p1 is None or not np.isfinite(p0) or not np.isfinite(p1) or p0 <= 0 or p1 <= 0:
                     continue
                 c_s = c.strftime("%Y-%m-%d")
                 if d0 < c_s:                  # stale price: the stock did not trade near the decision
@@ -115,7 +127,7 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
                 # the S&P 500 is measured to the SAME last day as the stock (a missing stock close,
                 # e.g. a London holiday, shortens both); the row is revised once the real end arrives
                 spy_end = spy.loc[:pd.Timestamp(d1)]
-                if not len(spy_end):
+                if not len(spy_end) or not np.isfinite(spy_end.iloc[-1]) or spy_end.iloc[-1] <= 0:
                     continue
                 spy_r = float(spy_end.iloc[-1] / s0 - 1)
                 r = p1 / p0 - 1

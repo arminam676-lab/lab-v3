@@ -115,13 +115,13 @@ def do_fills_nav(day: str, client, history, now: str, corp: list[dict] | None = 
     if spy is not None and navs:
         c0 = spy["close"].loc[:pd.Timestamp("2026-12-04")]
         c1 = spy["close"].loc[:upto]
-        if len(c0) and len(c1):
+        if len(c0) and len(c1) and pd.notna(c0.iloc[-1]) and pd.notna(c1.iloc[-1]):
             start_nav = navs[0]["nav_usd"] / (1 + navs[0]["return_since_start_pct"] / 100)
             shares = start_nav / float(c0.iloc[-1])
             for e in sorted((e for e in corp if e["ticker"] == "SPY" and e["kind"] == "DIVIDEND"
                              and e.get("amount_usd") not in (None, "") and e["date"] <= upto_s), key=lambda e: e["date"]):
                 px = spy["close"].loc[:pd.Timestamp(e["date"])]
-                if len(px):
+                if len(px) and pd.notna(px.iloc[-1]) and px.iloc[-1] > 0:
                     shares *= 1 + float(e["amount_usd"]) / float(px.iloc[-1])   # dividend reinvested
             nav = shares * float(c1.iloc[-1])
             navs.append({"nav_id": f"{day}|SPY_BENCHMARK", "date": day, "book": "SPY_BENCHMARK",

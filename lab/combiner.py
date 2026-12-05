@@ -61,9 +61,9 @@ def volatility_20d(history: dict[str, pd.DataFrame] | None, holding: dict, cutof
     if df is None:
         return None
     close = df["close"].loc[:pd.Timestamp(cutoff)].tail(21)
-    if len(close) < 21:
+    if len(close) < 21 or not np.isfinite(close).all() or not (close > 0).all():
         return None
-    return round(float(close.pct_change().dropna().std() * np.sqrt(252) * 100), 1)
+    return round(float(close.pct_change(fill_method=None).dropna().std() * np.sqrt(252) * 100), 1)
 
 
 CORE_ENGINES = ("quant", "fundamental", "macro")
