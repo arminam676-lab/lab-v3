@@ -34,13 +34,13 @@ def rows(day, score=55.0):
             for t in ("NVDA", "MU")]
 
 
-def test_append_then_rerun_overwrites_in_place():
+def test_append_then_rerun_preserves_original():
     s = FakeSheet()
-    assert write_scores(rows("2026-12-04"), s) == {"updated": 0, "added": 2}
-    assert write_scores(rows("2026-12-05"), s) == {"updated": 0, "added": 2}
-    assert write_scores(rows("2026-12-04", score=60.0), s) == {"updated": 2, "added": 0}
+    assert write_scores(rows("2026-12-04"), s) == {"updated": 0, "added": 2, "preserved": 0}
+    assert write_scores(rows("2026-12-05"), s) == {"updated": 0, "added": 2, "preserved": 0}
+    assert write_scores(rows("2026-12-04", score=60.0), s) == {"updated": 0, "added": 0, "preserved": 2}
     assert sorted(s.grid) == [1, 2, 3, 4, 5]                 # no duplicates, no blank rows
-    assert s.grid[2][COLUMNS.index("raw_score")] == 60
+    assert s.grid[2][COLUMNS.index("raw_score")] == 55
 
 
 def test_wrong_header_writes_nothing():

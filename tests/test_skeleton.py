@@ -25,8 +25,10 @@ def test_every_holding_gets_one_row_per_engine(tmp_path):
 
 
 def test_rerun_same_day_does_not_duplicate(tmp_path):
-    run(DAY, out_dir=tmp_path)
+    first = run(DAY, out_dir=tmp_path)
+    original = first.read_bytes()
     path = run(DAY, out_dir=tmp_path)
+    assert first != path and first.read_bytes() == original
     rows = list(csv.DictReader(open(path)))
     assert len(rows) == len({r["row_id"] for r in rows}) == 28 * len(ENGINES)
 

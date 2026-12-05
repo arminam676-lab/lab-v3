@@ -159,7 +159,12 @@ def main(argv=None) -> int:
     from lab.sheet_writer import SheetsClient, write_rows
     client = SheetsClient()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = run(a.date, client, now, a.extra_trials)
+    from lab.experiment_register import count_comparisons
+    if a.extra_trials < 0:
+        p.error("--extra-trials must not be negative")
+    recorded = count_comparisons()
+    print(f"External research comparisons recorded: {recorded} (known lower bound); additional manual: {a.extra_trials}")
+    rows = run(a.date, client, now, recorded + a.extra_trials)
     write_rows("ENGINE_REPORT", REPORT_COLUMNS, rows, "report_id", client)
     for r in rows:
         if r["horizon_days"] == 20:

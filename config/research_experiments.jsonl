@@ -1,0 +1,6 @@
+{"id":"20261205-stooq-78","event":"register","date":"2026-12-05","question":"Fixed Alpha158/LightGBM price model on 78 stocks plus SPY","comparisons":1,"source":"https://github.com/arminam676-lab/lab-v3/pull/5"}
+{"id":"20261205-stooq-78","event":"result","date":"2026-12-05","status":"no_edge","evidence":"PR #5 records unseen AUC 0.4982 versus placebo 0.4973; Brier 0.25169 versus 0.25000 coin flip; model not promoted."}
+{"id":"20261205-price-1023","event":"register","date":"2026-12-05","question":"Broader 1,023-stock price experiment","comparisons":1,"source":"Armin's report in project chat on 2026-12-05; full local receipt not independently available"}
+{"id":"20261205-price-1023","event":"result","date":"2026-12-05","status":"no_edge","evidence":"Owner reports no demonstrated forecasting edge; exact metrics and number of tested variants unverified."}
+{"id":"20261205-earnings-timing","event":"register","date":"2026-12-05","question":"Can a real pre-announcement analyst consensus estimate be verified?","comparisons":1,"source":"Codex project-chat timing-gate report, 2026-12-05"}
+{"id":"20261205-earnings-timing","event":"result","date":"2026-12-05","status":"blocked","evidence":"No real pre-announcement estimate record was available locally; no returns or performance results computed."}

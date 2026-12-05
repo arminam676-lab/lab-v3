@@ -24,29 +24,40 @@ MIN_WINDOWS = 120
 BETA_DAYS = 252
 
 
-def mood_model(vix: pd.Series) -> tuple[pd.Series, str]:
+def mood_model(vix: pd.Series, fit_before: str | None = None) -> tuple[pd.Series, str]:
     """3-state Markov model on log VIX: calm / normal / stressed.
 
-    Returns the filtered chance of the stressed state for each day (uses only data up to that
-    day) and today's most likely mood.
+    Fits parameters through the permitted training cutoff, then filters newer VIX
+    observations using the frozen parameters. Returns stressed-state probabilities
+    and today's most likely mood.
     """
     import warnings
     from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
     y = np.log(vix.dropna())
-    y = (y - y.mean()) / y.std()
-    model = MarkovRegression(y, k_regimes=3, switching_variance=True)
+    train = y if fit_before is None else y.loc[y.index < pd.Timestamp(fit_before)]
+    if len(train) < MIN_WINDOWS or not np.isfinite(train.std()) or train.std() <= 0:
+        raise ValueError("not enough pre-holdout VIX history to fit regimes")
+    y = (y - train.mean()) / train.std()
+    train = y.loc[train.index]
+    model = MarkovRegression(train, k_regimes=3, switching_variance=True)
     # start from a sensible guess (three fear levels that tend to persist); without it the
     # optimiser can collapse into a meaningless solution
     guess = {"p[0->0]": 0.97, "p[1->0]": 0.02, "p[2->0]": 0.01, "p[0->1]": 0.02, "p[1->1]": 0.96,
-             "p[2->1]": 0.04, "const[0]": np.quantile(y, 0.2), "const[1]": np.quantile(y, 0.6),
-             "const[2]": np.quantile(y, 0.92), "sigma2[0]": 0.2, "sigma2[1]": 0.2, "sigma2[2]": 0.2}
+             "p[2->1]": 0.04, "const[0]": np.quantile(train, 0.2), "const[1]": np.quantile(train, 0.6),
+             "const[2]": np.quantile(train, 0.92), "sigma2[0]": 0.2, "sigma2[1]": 0.2, "sigma2[2]": 0.2}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         res = model.fit(start_params=np.array([guess[n] for n in model.param_names]), em_iter=30, disp=False)
     params = dict(zip(model.param_names, np.asarray(res.params)))
     order = np.argsort([params[f"const[{k}]"] for k in range(3)])   # low, middle, high fear
-    probs = np.asarray(res.filtered_marginal_probabilities)
+    # After the lock begins, filter current observations with the frozen
+    # pre-lock parameters and normalization. Do not refit on the holdout.
+    if len(train) < len(y):
+        filtered = MarkovRegression(y, k_regimes=3, switching_variance=True).filter(res.params)
+    else:
+        filtered = res
+    probs = np.asarray(filtered.filtered_marginal_probabilities)
     today = int(np.argmax(probs[-1]))
     mood = {order[0]: "calm", order[1]: "normal", order[2]: "stressed"}[today]
     return pd.Series(probs[:, order[2]], index=y.index), mood
@@ -54,7 +65,7 @@ def mood_model(vix: pd.Series) -> tuple[pd.Series, str]:
 
 class MacroEngine(Engine):
     name = "macro"
-    version = "0.1.0"
+    version = "0.1.1"
 
     def __init__(self, history=None, macro: dict[str, pd.Series] | None = None):
         self._history, self._macro = history, macro   # tests pass data in
@@ -76,10 +87,13 @@ class MacroEngine(Engine):
         macro = self._macro or {sid: fetch_series(sid, REGIME_START, cutoff_s) for sid in SERIES}
         macro = {k: v.loc[:cutoff] for k, v in macro.items()}
 
-        p_stress, mood = mood_model(macro["VIXCLS"])
+        from lab.validation import load_holdout, mature_training_dates
+        start, _ = load_holdout()
+        p_stress, mood = mood_model(macro["VIXCLS"], fit_before=start)
         p_now = float(p_stress.iloc[-1])
 
         cal, panel, skipped = build_panel(history, holdings, cutoff)
+        train_dates = mature_training_dates(cal, HORIZON)
         spy_ret = history[SPY]["close"].reindex(cal).pct_change()
         p_cal = p_stress.reindex(cal, method="ffill")
         factors = pd.DataFrame({
@@ -94,7 +108,7 @@ class MacroEngine(Engine):
         for t, df in panel.items():
             close = df["close"]
             fwd = close.shift(-HORIZON) / close - (df["spyclose"].shift(-HORIZON) / df["spyclose"])
-            ok = fwd.notna() & p_cal.notna()
+            ok = fwd.notna() & p_cal.notna() & cal.isin(train_dates)
             if ok.sum() < MIN_WINDOWS:
                 skipped[t] = "not enough history"
                 continue
@@ -104,7 +118,7 @@ class MacroEngine(Engine):
             expected[t] = p_now * stress_mean + (1 - p_now) * calm_mean
             same, label = (stress_mean, "stressed") if p_now >= 0.5 else (calm_mean, "non-stressed")
             excess = (close.pct_change() - spy_ret).rename("y")
-            reg = pd.concat([excess, factors], axis=1).dropna().iloc[-BETA_DAYS:]
+            reg = pd.concat([excess, factors], axis=1).loc[cal < pd.Timestamp(start)].dropna().iloc[-BETA_DAYS:]
             driver = ""
             if len(reg) > 60:
                 X = (reg[factors.columns] - reg[factors.columns].mean()) / reg[factors.columns].std()

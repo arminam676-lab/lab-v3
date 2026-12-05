@@ -7,7 +7,7 @@
    These judge every live day, including the locked holdout.
 3. On Mondays (or with --reweight) writes new engine votes to COMBINER_WEIGHTS; the combiner
    uses the newest row. No evidence yet -> equal votes. Votes and the calibration learn only
-   from the back-test and live days outside the locked holdout (config/holdout.json).
+   from back-test and live outcomes that matured before the locked holdout (config/holdout.json).
 """
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[
 
 def run(day: str, client, history, now: str, reweight: bool) -> dict:
     """Judging uses every live result. Tuning (calibration, engine votes) uses only results
-    outside the locked holdout (config/holdout.json), plus the back-test."""
-    from lab.validation import tuning_rows
+    that matured before the locked holdout (config/holdout.json), for both sources."""
+    from lab.validation import tuning_outcomes, tuning_rows
     holdings = load_holdings()
     scores = [dict(s, asof_date=str(s["asof_date"])) for s in read_tab(client, "ENGINE_SCORES")]
     cards = read_tab(client, "CARDS")
@@ -66,11 +66,12 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
     all_out = stored + new
     live = scores + house_rows(cards)
     track = engine_track(live, all_out, day, now) + decision_track(decisions, all_out, day, now)
-    # what the tuning steps may learn from: back-test + live days outside the locked holdout
-    tune_live = engine_track(tuning_rows(live), all_out, day, now)
-    tune_bt = engine_track(bt_rows + bt_house, all_out, day, now, source="backtest")
+    # what tuning may learn from: fully matured pre-lock back-test and live outcomes
+    safe_out = tuning_outcomes(all_out, spy_days, day)
+    tune_live = engine_track(tuning_rows(live), safe_out, day, now)
+    tune_bt = engine_track(tuning_rows(bt_rows + bt_house), safe_out, day, now, source="backtest")
     result = {"outcomes": new, "track": track, "weights": None,
-              "calibration": calibrate(tuning_rows(bt_house + house_rows(cards)), all_out, day, now)}
+              "calibration": calibrate(tuning_rows(bt_house + house_rows(cards)), safe_out, day, now)}
     if reweight or pd.Timestamp(day).dayofweek == 0 or not read_tab(client, "COMBINER_WEIGHTS"):
         result["weights"] = new_weights(tune_live + tune_bt, day, now)
     return result

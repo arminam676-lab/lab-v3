@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-05 — research integrity (proposed for Armin review)
+- Freeze quant/macro fitting and learning inputs at the approved holdout boundary, including forward labels crossing the start.
+- Preserve the original live engine scores and cards as one batch; separate rerun artifacts; pushes and PRs run tests only.
+- Add an append-only experiment register, counting known external research comparisons in the weekly report.
+- See docs/RESEARCH_INTEGRITY.md for scope, limitations and operating instructions.
+
 ## 2026-12-05 — weekly engine report card (approved by Armin)
 - New `lab/report_card.py` + workflow `weekly-report` (Saturdays 08:30 UTC) writes the ENGINE_REPORT tab:
   for each engine and the house score, 5 and 20 days, back-test and live: average rank correlation per
