@@ -1,0 +1,127 @@
+"""Daily book keeping, run by GitHub Actions.
+
+  python -m lab.run_books orders --date YYYY-MM-DD   (~08:40 UTC, after the committee)
+      CIO decisions (DECISIONS tab) -> sized, rule-checked COMMITTEE orders;
+      the no-AI ENGINES_ONLY orders from the same cards; all written to V3_ORDERS.
+  python -m lab.run_books fills-nav --date YYYY-MM-DD   (06:15 UTC, before the engines)
+      fill pending orders at their opening price, then value all four books -> V3_NAV.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime, timezone
+
+import pandas as pd
+
+from lab.ledger import (BOOKS, NAV_COLUMNS, apply_fills, book_state, engines_only_decisions, load_start,
+                        value_book)
+from lab.orders import ORDER_COLUMNS, load_rules, make_orders
+from lab.universe import load_holdings
+
+CARD_TAB, DECISION_TAB, ORDER_TAB, NAV_TAB = "CARDS", "DECISIONS", "V3_ORDERS", "V3_NAV"
+
+
+def read_tab(client, tab: str) -> list[dict]:
+    values = client.get(f"{tab}!A1:Z")
+    if not values:
+        return []
+    head = [str(h).strip() for h in values[0]]
+    return [dict(zip(head, list(r) + [""] * (len(head) - len(r)))) for r in values[1:] if r and str(r[0]).strip()]
+
+
+def _num(v):
+    return None if v in ("", None) else float(v)
+
+
+def _orders(client) -> list[dict]:
+    rows = read_tab(client, ORDER_TAB)
+    for o in rows:
+        for k in ("trade_usd", "est_cost_usd", "fill_price_usd", "units"):
+            o[k] = _num(o.get(k))
+    return rows
+
+
+def do_orders(day: str, client, history, now: str) -> list[dict]:
+    rules = load_rules()
+    holdings = {h["ticker"]: h for h in load_holdings()}
+    start = load_start()
+    cards = [c for c in read_tab(client, CARD_TAB) if str(c.get("asof_date")) == day]
+    by_ticker = {c["ticker"]: c for c in cards}
+    existing = _orders(client)
+    done_books = {o["book"] for o in existing if o["decision_date"] == day}
+    cio = [d for d in read_tab(client, DECISION_TAB)
+           if str(d.get("decision_date")) == day and d.get("role") == "CIO" and d.get("action") not in ("HOLD", "")]
+    upto = pd.Timestamp(day) - pd.Timedelta(days=1)
+    tradeable = {t for t, v in start.items() if v["tradeable"]}
+    markets = {t: h.get("market", "US") for t, h in holdings.items()}
+    new = []
+    for book, decisions in (("COMMITTEE", cio), ("ENGINES_ONLY", engines_only_decisions(cards))):
+        if book in done_books or not decisions:
+            continue
+        units, cash = book_state(book, start, existing)
+        nav, weights, _, _ = value_book(units, cash, start, history, holdings, upto)
+        new += make_orders(decisions, by_ticker, weights, nav, cash, markets, tradeable, day, now, book, rules)
+    return new
+
+
+def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[dict]]:
+    holdings = {h["ticker"]: h for h in load_holdings()}
+    start = load_start()
+    orders = _orders(client)
+    positions = {b: book_state(b, start, orders)[0] for b in BOOKS}
+    filled = apply_fills(orders, history, holdings, positions)
+    upto = pd.Timestamp(day) - pd.Timedelta(days=1)
+    navs, hold_nav = [], None
+    for book in BOOKS:
+        units, cash = book_state(book, start, orders)
+        nav, weights, stale, price_date = value_book(units, cash, start, history, holdings, upto)
+        start_nav, _, _, _ = value_book(*book_state("HOLD", start, []), start, history, holdings,
+                                        pd.Timestamp("2026-12-04"))
+        if book == "HOLD":
+            hold_nav = nav
+        navs.append({
+            "nav_id": f"{day}|{book}", "date": day, "book": book, "nav_usd": round(nav, 2), "cash_usd": round(cash, 2),
+            "vs_hold_usd": None, "return_since_start_pct": round(100 * (nav / start_nav - 1), 3) if start_nav else None,
+            "positions": sum(1 for u in units.values() if abs(u) > 1e-9), "priced_at_start_price": " ".join(stale),
+            "price_date": price_date,
+            "note": "YOU not connected to eToro yet: equals HOLD" if book == "YOU" else "",
+            "run_id": f"BOOKS-{now}", "created_utc": now})
+    for n in navs:
+        n["vs_hold_usd"] = round(n["nav_usd"] - hold_nav, 2)
+    return filled, navs
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("step", choices=["orders", "fills-nav"])
+    p.add_argument("--date", required=True)
+    a = p.parse_args(argv)
+    from lab.data.history import load_history_cached
+    from lab.sheet_writer import SheetsClient, write_rows
+    client, history = SheetsClient(), load_history_cached()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if a.step == "orders":
+        rows = do_orders(a.date, client, history, now)
+        if rows:
+            r = write_rows(ORDER_TAB, ORDER_COLUMNS, rows, "order_id", client)
+            print(f"V3_ORDERS: {r['added']} added")
+        for o in rows:
+            print(f"{o['book']:<13}{o['ticker']:<8}{o['action']:<6}conv {o['conviction']}  {o['status']:<13}"
+                  f"{'' if o['trade_usd'] is None else round(o['trade_usd'])} {o['reject_reason']}")
+        if not rows:
+            print("no new orders (no CIO actions today, or already done)")
+    else:
+        filled, navs = do_fills_nav(a.date, client, history, now)
+        if filled:
+            write_rows(ORDER_TAB, ORDER_COLUMNS, filled, "order_id", client)
+        print(f"fills posted: {len(filled)}")
+        r = write_rows(NAV_TAB, NAV_COLUMNS, navs, "nav_id", client)
+        for n in navs:
+            print(f"{n['book']:<13} NAV ${n['nav_usd']:,.2f}  vs HOLD ${n['vs_hold_usd']:,.2f}  "
+                  f"since start {n['return_since_start_pct']}%  stale: {n['priced_at_start_price']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

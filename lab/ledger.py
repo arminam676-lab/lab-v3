@@ -1,0 +1,148 @@
+"""The paper books: positions, cash, fills and daily value (NAV) -- all done by code.
+
+Books (Lab v3 rule 2), all starting from config/book_start.csv (real holdings at the 4 Dec close):
+  HOLD          never trades
+  ENGINES_ONLY  code trades on the cards, no AI (one ADD of the best card and one TRIM of the
+                worst card per day, conviction 2, through the same size formula and rule check)
+  COMMITTEE     the CIO's decisions
+  YOU           Armin's real trades -- not connected yet, so it equals HOLD for now (flagged)
+
+Fills (rule 7): an order fills at the official OPEN of the first session of its own market that
+starts after the order was made (orders are made ~08:40 UTC: US stocks fill the same day's open,
+London stocks the next day's open). Prices come from the Sheet's HISTORY tab; London prices are
+pence x GBP/USD / 100. Units = dollars / fill price; EXIT sells every unit held.
+"""
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+BOOKS = ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"]
+FX = "CURRENCY:GBPUSD"
+START_DATE = "2026-12-04"
+
+NAV_COLUMNS = ["nav_id", "date", "book", "nav_usd", "cash_usd", "vs_hold_usd", "return_since_start_pct",
+               "positions", "priced_at_start_price", "price_date", "note", "run_id", "created_utc"]
+
+
+def load_start(path: Path = ROOT / "config" / "book_start.csv") -> dict[str, dict]:
+    with open(path, newline="") as f:
+        return {r["ticker"]: {"units": float(r["units"]), "start_price": float(r["start_price_usd"]),
+                              "tradeable": r["tradeable"] == "yes"} for r in csv.DictReader(f)}
+
+
+def usd_bar(history: dict[str, pd.DataFrame], holding: dict, day: pd.Timestamp, field: str) -> float | None:
+    df = history.get(holding.get("price_ticker", ""))
+    if df is None or day not in df.index or pd.isna(df.loc[day, field]):
+        return None
+    v = float(df.loc[day, field])
+    if holding.get("currency") == "GBX":
+        fx = history.get(FX)
+        if fx is None:
+            return None
+        rate = fx["close"].loc[:day]
+        if rate.empty:
+            return None
+        v = v / 100.0 * float(rate.iloc[-1])
+    return v
+
+
+def last_close_usd(history: dict[str, pd.DataFrame], holding: dict, upto: pd.Timestamp) -> tuple[float | None, str]:
+    df = history.get(holding.get("price_ticker", ""))
+    if df is None:
+        return None, ""
+    days = df.index[df.index <= upto]
+    for d in reversed(days[-5:]):
+        v = usd_bar(history, holding, d, "close")
+        if v is not None:
+            return v, d.strftime("%Y-%m-%d")
+    return None, ""
+
+
+def fill_session(history: dict[str, pd.DataFrame], holding: dict, decision_date: str) -> pd.Timestamp | None:
+    """First session of the stock's own market that opens after the order (made ~08:40 UTC)."""
+    df = history.get(holding.get("price_ticker", ""))
+    if df is None:
+        return None
+    d = pd.Timestamp(decision_date)
+    after = df.index[df.index >= d] if holding.get("market") == "US" else df.index[df.index > d]
+    return after[0] if len(after) else None
+
+
+def apply_fills(orders: list[dict], history: dict[str, pd.DataFrame], holdings: dict[str, dict],
+                positions_before: dict[str, dict[str, float]]) -> list[dict]:
+    """Fill every PENDING_FILL order whose fill session is now in HISTORY. Returns changed rows."""
+    changed = []
+    for o in sorted(orders, key=lambda o: (o["decision_date"], o["order_id"])):
+        if o["status"] != "PENDING_FILL":
+            continue
+        h = holdings.get(o["ticker"])
+        day = fill_session(history, h, o["decision_date"]) if h else None
+        price = usd_bar(history, h, day, "open") if day is not None else None
+        if price is None or price <= 0:
+            continue
+        held = positions_before.setdefault(o["book"], {}).get(o["ticker"], 0.0)
+        if o["action"] == "EXIT":
+            units = -held
+        else:
+            units = float(o["trade_usd"]) / price
+            if units < 0:
+                units = max(units, -held)
+        positions_before[o["book"]][o["ticker"]] = held + units
+        o.update(status="FILLED", fill_date=day.strftime("%Y-%m-%d"), fill_price_usd=round(price, 4),
+                 units=round(units, 6))
+        changed.append(o)
+    return changed
+
+
+def book_state(book: str, start: dict[str, dict], orders: list[dict]) -> tuple[dict[str, float], float]:
+    """(units per ticker, cash) for one book after all its FILLED orders."""
+    units = {t: v["units"] for t, v in start.items() if t not in ("CASH",)}
+    cash = start["CASH"]["units"] if "CASH" in start else 0.0
+    if book in ("HOLD", "YOU"):
+        return units, cash
+    for o in orders:
+        if o["book"] != book or o["status"] != "FILLED":
+            continue
+        u, p, cost = float(o["units"]), float(o["fill_price_usd"]), float(o["est_cost_usd"] or 0)
+        units[o["ticker"]] = units.get(o["ticker"], 0.0) + u
+        cash -= u * p + cost
+    return units, cash
+
+
+def value_book(units: dict[str, float], cash: float, start: dict[str, dict], history, holdings: dict[str, dict],
+               upto: pd.Timestamp) -> tuple[float, dict[str, float], list[str], str]:
+    """NAV, weights (% of NAV), tickers valued at their start price, latest price date used."""
+    values, stale, last = {}, [], ""
+    for t, u in units.items():
+        if abs(u) < 1e-12:
+            continue
+        price, d = (None, "")
+        if t in holdings and start.get(t, {}).get("tradeable", False):
+            price, d = last_close_usd(history, holdings[t], upto)
+        if price is None:
+            price = start[t]["start_price"] if t in start else 0.0
+            stale.append(t)
+        last = max(last, d)
+        values[t] = u * price
+    nav = sum(values.values()) + cash
+    weights = {t: 100 * v / nav for t, v in values.items()} if nav else {}
+    return nav, weights, stale, last
+
+
+def engines_only_decisions(cards: list[dict]) -> list[dict]:
+    """No AI: ADD the best card and TRIM the worst card, conviction 2, if the evidence points that way."""
+    scored = [c for c in cards if c.get("house_score") not in (None, "") and int(c.get("engines_with_score") or 0) >= 2]
+    if not scored:
+        return []
+    best = max(scored, key=lambda c: float(c["house_score"]))
+    worst = min(scored, key=lambda c: float(c["house_score"]))
+    out = []
+    if float(best["house_score"]) > 50:
+        out.append({"ticker": best["ticker"], "action": "ADD", "conviction": 2})
+    if float(worst["house_score"]) < 50 and worst["ticker"] != best["ticker"]:
+        out.append({"ticker": worst["ticker"], "action": "TRIM", "conviction": 2})
+    return out

@@ -7,7 +7,8 @@ The CIO only says: which stock, which direction (BUY/ADD = up, TRIM/EXIT = down)
     signal = (house score - 50) / 50          (0 = no signal, 1 = all engines at the top)
     calm   = sqrt(30 / 20-day volatility %), kept between 0.5 and 1.5
   then: capped at 3% per trade; below 0.5% -> no trade; a stock may not exceed 15% of the fund;
-  EXIT sells the whole position; cash may never go below 0 after costs.
+  EXIT sells the whole position; cash may never go below 0 after costs (sales are processed
+  first, so their proceeds can pay for that day's buys).
 
 Every decision comes back as an order row with status PENDING_FILL or REJECTED (with the reason).
 """
@@ -52,7 +53,10 @@ def make_orders(decisions: list[dict], cards: dict[str, dict], weights: dict[str
     rules = rules or load_rules()
     s = rules["size"]
     out, cash_left = [], cash
-    for n, d in enumerate(decisions, 1):
+    # count actions in the CIO's order, but process sales first so their proceeds can fund buys
+    numbered = list(enumerate(decisions, 1))
+    numbered.sort(key=lambda nd: 0 if str(nd[1].get("action", "")).upper() in DOWN else 1)
+    for n, d in numbered:
         t, action = d["ticker"], str(d["action"]).upper()
         conv = int(d.get("conviction") or 0)
         card = cards.get(t, {})
@@ -75,6 +79,7 @@ def make_orders(decisions: list[dict], cards: dict[str, dict], weights: dict[str
             reason = "not tradeable (no daily price)"
         if reason:
             row["reject_reason"] = reason
+            row["_n"] = n
             out.append(row)
             continue
         hs = float(card["house_score"])
@@ -105,5 +110,7 @@ def make_orders(decisions: list[dict], cards: dict[str, dict], weights: dict[str
                 row.update(trade_pct=round(pct if side == "buy" else -pct, 3),
                            trade_usd=usd if side == "buy" else -usd, est_cost_usd=cost, status="PENDING_FILL")
         row["reject_reason"] = reason
+        row["_n"] = n
         out.append(row)
+    out.sort(key=lambda r: r.pop("_n"))   # report in the CIO's order
     return out

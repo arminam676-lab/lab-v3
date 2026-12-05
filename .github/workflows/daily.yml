@@ -56,6 +56,13 @@ jobs:
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
           python -m lab.run_daily --date "$DAY" --sheet
           python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:300]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
+      - name: Fill pending paper orders and value the four books
+        if: always() && steps.google.outcome == 'success'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          python -m lab.run_books fills-nav --date "$DAY"
       - uses: actions/upload-artifact@v4
         with:
           name: engine-scores
