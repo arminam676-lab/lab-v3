@@ -1,5 +1,14 @@
 # Change log
 
+## 2026-12-05 — local saved-model Stooq research (pending review)
+- Added offline ZIP validation, fixed Alpha158/LightGBM walk-forward research, three shuffled-label
+  placebos, hash-pinned native model loading and fresh-process score verification. No daily integration.
+- Laptop baseline: 77 tests pass with LightGBM imported before NumPy/pandas; setup documented.
+- 78 stocks plus SPY, 2016-2026; unseen AUC 0.498 versus pooled placebo mean 0.497: around chance.
+  49 disjoint 20-session periods. Saved MSFT research score 50.7372/100 dated 2026-12-05.
+- Dataset/model artifacts stay local and ignored. Hashes, coverage, caveats and timings recorded in
+  `docs/TECHNICIAN_LOG.md` and `docs/STOOQ_QUANT.md`. No Sheet, rules, books or schedules changed.
+
 ## 2026-12-05 — foundation: an honest scoreboard (approved by Armin)
 Fixes from the read-only leak check (project doc "Lab v3 — leak check"). Nothing about the engines'
 ideas changed; what changed is how results are measured and how much they are trusted.
