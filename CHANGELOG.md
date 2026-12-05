@@ -1,5 +1,9 @@
 # Change log
 
+## 2026-12-05 — weekly post-mortems (proposed for Armin review)
+- Reuse the Saturday workflow to calculate descriptive rank reversals and CIO misses, reference the original score/card/decision and exact outcome IDs, and record one bounded diagnostic receipt in RUN_LOG_V3. Missing or shortened windows are not mistakes.
+- The weekly review instructions explain these cases without causal claims or holdout tuning. No new schedule, Sheet tab, trade or engine inputs.
+
 ## 2026-12-05 — upcoming event calendar (proposed for Armin review)
 - Source-linked, manually maintained earnings, ex-dividend and central-bank decision dates; a 14-day view in the existing daily health receipt. Partial coverage and staleness stated explicitly.
 - Informational only, after the blind calls. No new schedules, engine inputs, decisions or orders. See docs/EVENT_CALENDAR.md.

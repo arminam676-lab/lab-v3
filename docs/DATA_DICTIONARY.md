@@ -301,9 +301,9 @@ committee's own question, beating the S&P 500 (your UP = beat), where the CIO to
 | Column | Meaning |
 |---|---|
 | log_id | `date\|step` |
-| date, step | daily or orders |
-| status | OK or FAILED |
-| detail | e.g. MARKET_CLOSED (US and/or London holiday); daily publication audit JSON can include the optional `event_calendar` object with check date, freshness, partial coverage, a 14-calendar-day window and source-linked upcoming events. Context only. |
+| date, step | daily, orders, news_reader, postmortem (and other recorded steps) |
+| status | OK, PARTIAL or FAILED |
+| detail | e.g. MARKET_CLOSED (US and/or London holiday); daily publication audit JSON can include the optional `event_calendar` object with check date, freshness, partial coverage, a 14-calendar-day window and source-linked upcoming events. Context only. The weekly postmortem receipt JSON reports current-live cohort rank reversals and CIO stance misses, with original row IDs, outcome dates and counts; no human calls or trading/account amounts. See [post-mortems](WEEKLY_POSTMORTEMS.md). |
 | github_run_url | link to the run (dropped from exports) |
 | created_utc | |
 
