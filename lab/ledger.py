@@ -22,7 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-BOOKS = ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"]
+BOOKS = ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU", "TREND_200D"]
 FX = "CURRENCY:GBPUSD"
 START_DATE = "2026-12-04"
 
@@ -232,3 +232,67 @@ def engines_only_decisions(cards: list[dict]) -> list[dict]:
     if float(worst["house_score"]) < 50 and worst["ticker"] != best["ticker"]:
         out.append({"ticker": worst["ticker"], "action": "TRIM", "conviction": 2})
     return out
+
+
+TREND_DAYS = 200
+
+
+def trend_signal(history: dict[str, pd.DataFrame], holding: dict, upto: pd.Timestamp) -> tuple[bool | None, str]:
+    """(close above its 200-day average?, detail). None when there are fewer than 200 closes."""
+    df = history.get(holding.get("price_ticker", ""))
+    if df is None:
+        return None, "no price history"
+    c = df["close"].loc[:upto].dropna()
+    if len(c) < TREND_DAYS:
+        return None, f"only {len(c)} closes"
+    avg = float(c.iloc[-TREND_DAYS:].mean())
+    last = float(c.iloc[-1])
+    return last > avg, f"close {last:.2f} vs 200-day average {avg:.2f}"
+
+
+def trend_orders(day: str, start: dict[str, dict], units: dict[str, float], cash: float, nav: float,
+                 history, holdings: dict[str, dict], upto: pd.Timestamp, rules: dict, now: str) -> list[dict]:
+    """A simple, famous rule (no AI, no engines): hold a stock only while its price is above its
+    200-day average. Below -> EXIT. Back above while not held -> BUY back to its 4 Dec weight.
+    Sales are counted before buys; buys are cut down to the cash available."""
+    from lab.orders import ORDER_COLUMNS, cost_pct
+    start_nav = sum(v["units"] * v["start_price"] for v in start.values())
+    sells, buys = [], []
+    for t, v in start.items():
+        h = holdings.get(t)
+        if not v["tradeable"] or h is None:
+            continue
+        above, detail = trend_signal(history, h, upto)
+        if above is None:
+            continue
+        price, _ = last_close_usd(history, h, upto)
+        if price is None:
+            continue
+        held = units.get(t, 0.0)
+        row = {c: None for c in ORDER_COLUMNS}
+        row.update(order_id=f"{day}|TREND_200D|{t}", decision_date=day, book="TREND_200D", ticker=t,
+                   conviction="", house_score="", vol_20d_pct="", signal="", calm="", status="PENDING_FILL",
+                   reject_reason=f"rule: {detail}", fill_date="", rules_version=rules.get("version", ""), created_utc=now)
+        market = h.get("market", "US")
+        if not above and held > 0:
+            usd = round(held * price, 2)
+            row.update(action="EXIT", trade_pct=round(-100 * usd / nav, 3), trade_usd=-usd,
+                       est_cost_usd=round(usd * cost_pct(market, "sell", rules) / 100, 2))
+            sells.append(row)
+        elif above and held <= 1e-9:
+            usd = round(v["units"] * v["start_price"] / start_nav * nav, 2)
+            row.update(action="BUY", trade_usd=usd, _market=market)
+            buys.append(row)
+    cash_left = cash + sum(-r["trade_usd"] - r["est_cost_usd"] for r in sells)
+    for r in buys:
+        market = r.pop("_market")
+        rate = cost_pct(market, "buy", rules) / 100
+        usd = min(r["trade_usd"], max(0.0, cash_left) / (1 + rate))
+        if usd < rules["size"]["min_trade_pct"] / 100 * nav:
+            r.update(status="REJECTED", reject_reason=f"not enough cash (${cash_left:,.0f} left)", trade_usd=None)
+            continue
+        usd = round(usd, 2)
+        cost = round(usd * rate, 2)
+        cash_left -= usd + cost
+        r.update(trade_usd=usd, est_cost_usd=cost, trade_pct=round(100 * usd / nav, 3))
+    return sells + buys

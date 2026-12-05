@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from lab.ledger import (BOOKS, NAV_COLUMNS, apply_fills, book_state, engines_only_decisions, load_start,
+                        trend_orders,
                         snapshot_prices, value_book, you_orders_from_snapshots)
 from lab.orders import ORDER_COLUMNS, load_rules, make_orders
 from lab.universe import load_holdings
@@ -71,6 +72,10 @@ def do_orders(day: str, client, history, now: str) -> list[dict]:
         units, cash = book_state(book, start, existing, corp, day)
         nav, weights, _, _ = value_book(units, cash, start, history, holdings, upto, snap)
         new += make_orders(decisions, by_ticker, weights, nav, cash, markets, tradeable, day, now, book, rules)
+    if "TREND_200D" not in done_books:
+        units, cash = book_state("TREND_200D", start, existing, corp, day)
+        nav, _, _, _ = value_book(units, cash, start, history, holdings, upto, snap)
+        new += trend_orders(day, start, units, cash, nav, history, holdings, upto, rules, now)
     return new
 
 
