@@ -1,16 +1,18 @@
 name: daily-engines
 
 # Runs every weekday morning (06:15 UTC = 06:15 London in winter, 07:15 in summer) using the
-# previous session's closes, and on every push (tests + a scoring run).
+# previous session's closes. Pushes and PRs run tests only.
 on:
   schedule:
     - cron: "15 6 * * 1-5"
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       date:
-        description: "Trading day to score (YYYY-MM-DD); empty = today"
+        description: "Live date (today only); empty = today"
         required: false
 
 permissions:
@@ -33,7 +35,22 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
+      - name: Validate live date (no backdated writes)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          REQUESTED_DATE: ${{ inputs.date }}
+        run: |
+          python - <<'PYCODE'
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import os
+          today = datetime.now(ZoneInfo("Europe/London")).date().isoformat()
+          requested = os.environ.get("REQUESTED_DATE", "")
+          if requested and requested != today:
+              raise SystemExit("Historical/future dates are research-only; live Sheet not touched")
+          PYCODE
       - id: google
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/823391588609/locations/global/workloadIdentityPools/github/providers/lab-v3
@@ -41,6 +58,7 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/spreadsheets
       - name: Restore Alpha Vantage cache (saves the 25 daily calls)
+        if: steps.google.outcome == 'success'
         uses: actions/cache@v4
         with:
           path: data_cache
@@ -48,44 +66,46 @@ jobs:
           restore-keys: data-cache-
       - name: Is New York open today?
         id: cal
+        if: steps.google.outcome == 'success'
         run: |
-          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          DAY="$(TZ=Europe/London date +%F)"
           python -m lab.market_calendar --date "$DAY"
       - name: Learning step (outcomes, track records, Monday engine votes)
-        if: github.event_name != 'push' && (steps.cal.outputs.open == 'true' || inputs.date != '')
+        if: steps.google.outcome == 'success' && steps.cal.outputs.open == 'true'
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
-          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          DAY="$(TZ=Europe/London date +%F)"
           python -m lab.run_learning --date "$DAY"
       - name: Score holdings
-        if: steps.cal.outputs.open == 'true' || inputs.date != '' || github.event_name == 'push'
+        if: steps.google.outcome == 'success' && steps.cal.outputs.open == 'true'
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
         run: |
-          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          DAY="$(TZ=Europe/London date +%F)"
           python -m lab.run_daily --date "$DAY" --sheet
-          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:300]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
+          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:300]}\") for r in csv.DictReader(open(sys.argv[1]))]" outputs/engine_scores/*/"$DAY.csv"
       - name: Fill pending paper orders and value the books
         if: always() && steps.google.outcome == 'success'
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
         run: |
-          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          DAY="$(TZ=Europe/London date +%F)"
           python -m lab.run_books fills-nav --date "$DAY"
       - name: Record health (OK or FAILED) in RUN_LOG_V3
         if: always() && steps.google.outcome == 'success' && github.event_name != 'push'
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
-          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
-          DETAIL=""; [ "${{ steps.cal.outputs.open }}" = "false" ] && [ -z "${{ inputs.date }}" ] && DETAIL="MARKET_CLOSED: New York closed today, no engines or decisions"
+          DAY="$(TZ=Europe/London date +%F)"
+          DETAIL=""; [ "${{ steps.cal.outputs.open }}" = "false" ] && DETAIL="MARKET_CLOSED: New York closed today, no engines or decisions"
           python -m lab.health --step daily --status "${{ job.status }}" --date "$DAY" --detail "$DETAIL"
       - uses: actions/upload-artifact@v4
+        if: always() && steps.google.outcome == 'success'
         with:
-          name: engine-scores
+          name: engine-scores-${{ github.run_id }}-${{ github.run_attempt }}
           path: outputs/engine_scores/

@@ -20,12 +20,12 @@ All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`). The com
 
 - A score exists only if the engine really computed it. Otherwise the score is empty, never a made-up 50.
 - An engine may only use data up to the day before (no looking into the future).
-- Every holding gets exactly one row per engine per day; re-running a day never duplicates rows.
+- Every holding gets exactly one row per engine per day. The first complete live score/card batch is preserved; reruns have separate local artifacts.
 - If one engine crashes, the others still run; if the table fails its checks, nothing is written.
 - Honest testing (`lab/validation.py`): results are measured from the next open a trade could get;
   model checks use purged, embargoed walk-forward windows; evidence is counted in independent
   20-day periods, not overlapping days; a placebo run on shuffled answers must score about 0.50;
-  live results in the locked holdout (`config/holdout.json`) are for judging, never tuning.
+  live results in the locked holdout (`config/holdout.json`) are for judging, never tuning. Training labels must finish before the lock begins.
 
 ## Weekly report card
 
@@ -40,5 +40,7 @@ pip install -r requirements.txt
 python -m pytest -q
 python -m lab.run_daily --date 2026-12-04
 ```
+
+Research integrity, including the experiment register and the original-forecast publishing rules, is described in [docs/RESEARCH_INTEGRITY.md](docs/RESEARCH_INTEGRITY.md).
 
 Changes are logged in `CHANGELOG.md`.

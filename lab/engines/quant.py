@@ -9,8 +9,8 @@ How it works, in plain words:
 
 Honest checking (v0.2, see fit_honestly): settings are chosen on purged walk-forward windows,
 the score shown is from a later window never used to choose anything, a placebo run on
-shuffled answers must come out near 0.50, and the final model learns from every day whose
-answer is known. Rough version: trained only on the Sheet's ~2 years of our own holdings;
+shuffled answers must come out near 0.50, and the final model learns only from days whose
+answers matured before the locked holdout. Rough version: trained only on the Sheet's ~2 years of our own holdings;
 retrained on a broad free universe or WRDS later.
 """
 from __future__ import annotations
@@ -139,7 +139,7 @@ def placebo_auc(X: pd.DataFrame, y: pd.Series, train, test, rounds: int) -> floa
 
 def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, placebo: bool = True) -> dict | None:
     """Choose settings on purged walk-forward windows, report on a later untouched window,
-    then train the final model on every day whose answer is known.
+    then train the final model on all eligible pre-lock matured labels.
 
     1. TUNE: up to 3 windows of 30 label-known days. For each, train only on days ending
        HORIZON + EMBARGO (25) trading days before it and let early stopping pick the number of
@@ -158,7 +158,7 @@ def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, p
     if not tunes:
         return None
     dates = X.index.get_level_values("datetime")
-    known = y.notna().to_numpy()
+    known = y.notna().to_numpy() & dates.isin(label_known)
 
     def rows(start, end):
         return (dates >= start) & (dates <= end) & known
@@ -213,7 +213,7 @@ def describe_fit(fit: dict) -> str:
 
 class QuantEngine(Engine):
     name = "quant"
-    version = "0.2.0"
+    version = "0.2.1"
 
     def __init__(self, history: dict[str, pd.DataFrame] | None = None, placebo: bool = True):
         self._history = history  # tests pass history in; live runs read the Sheet
@@ -245,7 +245,8 @@ class QuantEngine(Engine):
             dump_qlib(cal, panel, Path(tmp))
             data = qlib_features(Path(tmp), cal[0], cutoff)
 
-        label_known = cal[: max(0, len(cal) - HORIZON)]   # days whose 20-day result is already known
+        from lab.validation import mature_training_dates
+        label_known = mature_training_dates(cal, HORIZON)  # labels must mature before the lock
         y = (data["EXCESS20"] > 0).astype(float).where(data["EXCESS20"].notna())
         X = data.drop(columns=["EXCESS20"])
         fit = fit_honestly(X, y, label_known, placebo=self.placebo)
@@ -274,5 +275,5 @@ class QuantEngine(Engine):
             rows.append(self.row(
                 asof_date, t, "OK", prob=round(float(p) * 100, 1), data_cutoff=cutoff_s,
                 reason=(f"Qlib Alpha158 + LightGBM; trained on {fit['n_train']} stock-days to "
-                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2, small data")[:300]))
+                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2.1, small data")[:300]))
         return rows

@@ -60,9 +60,52 @@ def in_holdout(day: str, holdout: tuple[str, str] | None = None) -> bool:
 
 
 def tuning_rows(rows: list[dict], date_key: str = "asof_date", holdout: tuple[str, str] | None = None) -> list[dict]:
-    """Rows a tuning step may learn from: everything outside the locked holdout window."""
+    """Forecast rows strictly before the holdout begins; also filter their outcomes."""
     h = holdout or load_holdout()
-    return [r for r in rows if not in_holdout(str(r[date_key]), h)]
+    # Freeze from the start until Armin explicitly replaces the policy. Merely
+    # reaching the end date does not unlock the judged evidence.
+    return [r for r in rows if str(r[date_key])[:10] < h[0]]
+
+
+def mature_training_dates(calendar: pd.DatetimeIndex, horizon: int,
+                          holdout: tuple[str, str] | None = None) -> pd.DatetimeIndex:
+    """Feature dates whose forward label ends strictly before the lock starts.
+
+    The full calendar can include recent observations for inference. Never use
+    those observations to fit, select settings or validate the frozen model.
+    """
+    if horizon < 1:
+        raise ValueError("horizon must be positive")
+    start, _ = holdout or load_holdout()
+    if not calendar.is_unique or not calendar.is_monotonic_increasing:
+        raise ValueError("training calendar must be ordered and unique")
+    eligible = calendar[calendar < pd.Timestamp(start)]
+    return eligible[:max(0, len(eligible) - horizon)]
+
+
+def tuning_outcomes(outcomes: list[dict], calendar: pd.DatetimeIndex, asof: str,
+                    holdout: tuple[str, str] | None = None) -> list[dict]:
+    """Only outcomes fully known before the decision and before the lock.
+
+    The stock's last observed close can be stale. Also establish the actual
+    benchmark endpoint using the same SPY session rule as scoring.outcomes.
+    """
+    start, _ = holdout or load_holdout()
+    cutoff = pd.Timestamp(min(start, asof))
+    cal = calendar[calendar < cutoff]
+    safe = []
+    for row in outcomes:
+        try:
+            decision = pd.Timestamp(row["date"])
+            end = pd.Timestamp(row["to_date"])
+            horizon = int(row["horizon_days"])
+            i = cal.searchsorted(decision)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if (horizon > 0 and pd.notna(end) and decision < cutoff and end < cutoff
+                and i + horizon <= len(cal)):
+            safe.append(row)
+    return safe
 
 
 # ---------- purged walk-forward windows ----------

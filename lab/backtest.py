@@ -68,6 +68,10 @@ def backtest_days(history, every: int) -> list[pd.Timestamp]:
 
 
 def run(history, holdings, macro, edgar, every: int, now: str, log=print) -> tuple[list[dict], list[dict], list[dict]]:
+    from lab.validation import load_holdout
+    start, _ = load_holdout()
+    history = {t: df.loc[df.index < pd.Timestamp(start)] for t, df in history.items()}
+    macro = {t: series.loc[series.index < pd.Timestamp(start)] for t, series in macro.items()}
     quant, fund = QuantEngine(history=history, placebo=False), FundamentalEngine(edgar=edgar, earnings=CacheOnlyEarnings())
     mac = MacroEngine(history=history, macro=macro)
     cal = history["SPY"].index

@@ -2,7 +2,7 @@
 
 Rules:
 - The tab's header must match the shared format exactly, or nothing is written.
-- A row whose row_id is already in the tab is overwritten in place (re-runs never duplicate).
+- Live forecasts are first-write-only; the general writer can still update accounting and diagnostic rows.
 - New rows go directly after the last filled row (no blank rows).
 - After writing, every row is read back and compared; any mismatch fails the run.
 """
@@ -69,11 +69,93 @@ def _same(a, b) -> bool:
         return str(a) == str(b)
 
 
+def _forecast_plan(client, tab, columns, rows, id_key):
+    """Preflight a complete single-day batch without changing any cells."""
+    last_col = _col(len(columns))
+    grid = client.get(f"{tab}!A1:{last_col}")
+    if not grid or [str(h).strip() for h in grid[0]] != columns:
+        raise RuntimeError(f"{tab} header does not match; forecasts not published")
+    ids = [str(r.get(id_key, "")) for r in rows]
+    days = {str(r.get("asof_date", "")) for r in rows}
+    runs = {str(r.get("run_id", "")) for r in rows}
+    if not ids or "" in ids or len(ids) != len(set(ids)) or len(days) != 1 or "" in days or len(runs) != 1 or "" in runs:
+        raise RuntimeError(f"{tab}: invalid single-day forecast batch")
+    day = next(iter(days))
+    old = [r for r in grid[1:] if r and str(r[0]).strip()
+           and (str(r[0]).startswith(day + "|") or (len(r) > 1 and str(r[1]) == day))]
+    if old:
+        if len(old) != len(ids) or {str(r[0]) for r in old} != set(ids):
+            raise RuntimeError(f"{tab}: partial or changed forecast batch for {day}; preserve originals, review manually")
+        run_col = columns.index("run_id")
+        old_runs = {str(r[run_col]) if len(r) > run_col else "" for r in old}
+        if len(old_runs) != 1 or "" in old_runs:
+            raise RuntimeError(f"{tab}: mixed or missing original run IDs; review manually")
+        return None, old, next(iter(old_runs))
+    values = [[_cell(r[c]) for c in columns] for r in rows]
+    first = len(grid) + 1
+    return (f"{tab}!A{first}:{last_col}{first + len(values) - 1}", values), None, next(iter(runs))
+
+
+def _verify_forecast(client, tab, columns, expected):
+    grid = client.get(f"{tab}!A1:{_col(len(columns))}")
+    by_id = {}
+    for row in grid[1:]:
+        if row and str(row[0]).strip():
+            by_id.setdefault(str(row[0]), []).append(row)
+    for row in expected:
+        matches = by_id.get(str(row[0]), [])
+        actual = (list(matches[0]) + [""] * len(columns))[:len(columns)] if len(matches) == 1 else None
+        if actual is None or not all(_same(g, w) for g, w in zip(actual, row)):
+            raise RuntimeError(f"{tab}: original forecast verification failed for {row[0]}")
+
+
 def write_scores(rows: list[dict], client=None) -> dict:
-    return write_rows(TAB, COLUMNS, rows, "row_id", client)
+    """Legacy single-table caller, also first-write-only. Live runner uses both tables together."""
+    client = client or SheetsClient()
+    update, old, _ = _forecast_plan(client, TAB, COLUMNS, rows, "row_id")
+    if old is not None:
+        _verify_forecast(client, TAB, COLUMNS, old)
+        return {"added": 0, "updated": 0, "preserved": len(old)}
+    if hasattr(client, "ensure_rows"):
+        client.ensure_rows(TAB, int(update[0].split(":")[-1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")))
+    client.put_many([update])
+    _verify_forecast(client, TAB, COLUMNS, update[1])
+    return {"added": len(rows), "updated": 0, "preserved": 0}
+
+
+def publish_forecasts(scores: list[dict], cards: list[dict], client=None) -> dict:
+    """Publish both tables in one Sheets batch; preserve the first complete day's forecast.
+
+    The daily workflow serializes writers. A partial/mixed day fails closed; it
+    must not be repaired by blending forecasts from different runs. No new tab
+    or schema is required. Later runs remain separate CSV artifacts.
+    """
+    from lab.combiner import CARD_COLUMNS
+    if {r["asof_date"] for r in scores} != {r["asof_date"] for r in cards}:
+        raise RuntimeError("score and card days differ")
+    if {r["ticker"] for r in scores} != {r["ticker"] for r in cards}:
+        raise RuntimeError("score and card holding sets differ")
+    client = client or SheetsClient()
+    plans = [(TAB, COLUMNS, *_forecast_plan(client, TAB, COLUMNS, scores, "row_id")),
+             ("CARDS", CARD_COLUMNS, *_forecast_plan(client, "CARDS", CARD_COLUMNS, cards, "card_id"))]
+    if len({p[4] for p in plans}) != 1 or len({p[2] is None for p in plans}) != 1:
+        raise RuntimeError("ENGINE_SCORES and CARDS form a partial or mixed run; no forecasts changed")
+    if plans[0][2] is None:
+        for tab, columns, _, old, _ in plans:
+            _verify_forecast(client, tab, columns, old)
+        return {"added": 0, "preserved": len(scores) + len(cards)}
+    if hasattr(client, "ensure_rows"):
+        for tab, _, (rng, _), _, _ in plans:
+            client.ensure_rows(tab, int(rng.split(":")[-1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")))
+    client.put_many([p[2] for p in plans])
+    for tab, columns, (_, expected), _, _ in plans:
+        _verify_forecast(client, tab, columns, expected)
+    return {"added": len(scores) + len(cards), "preserved": 0}
 
 
 def write_rows(tab: str, columns: list[str], rows: list[dict], id_key: str, client=None) -> dict:
+    if tab in (TAB, "CARDS"):
+        raise RuntimeError("live forecast tables require the first-write-only publisher")
     client = client or SheetsClient()
     last_col = _col(len(columns))
     header = client.get(f"{tab}!A1:{last_col}1")

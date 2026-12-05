@@ -221,7 +221,7 @@ Judging only: nothing here changes votes or the calibration. Live rows include t
 | pct_periods_positive | share of periods where it ranked stocks the right way |
 | top_minus_bottom_pct | how much its top third of stocks beat its bottom third, % excess vs the S&P 500 |
 | prob_real_pct | deflated Sharpe ratio: % chance the result is real after allowing for n_trials comparisons, a short sample and odd shapes |
-| n_trials | how many engine/horizon/source results were compared this week (plus any extra tries logged) |
+| n_trials | how many engine/horizon/source results were compared this week, plus registered external research comparisons and optional additional tries |
 | verdict | helping (≥95% real, 6+ periods), hurting (≥95% sure it ranks backwards), or no evidence yet |
 | note | plain-words reason for the verdict |
 | created_utc | when written |

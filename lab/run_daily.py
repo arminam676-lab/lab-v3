@@ -3,7 +3,7 @@
 Usage: python -m lab.run_daily --date 2026-12-04
 If any engine crashes, its rows become ERROR rows; the others still run.
 If the finished table fails the checks, nothing is written.
-Running the same date again replaces that day's file, so there are never duplicates.
+Live forecasts are immutable; every local rerun has separate output files.
 """
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import csv
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from lab.combiner import CARD_COLUMNS, build_cards
 from lab.engines import ALL_ENGINES
@@ -26,7 +28,7 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
     holdings = holdings if holdings is not None else load_holdings()
     tickers = [h["ticker"] for h in holdings]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    run_id = f"RUN-{asof_date}-{now}"
+    run_id = f"RUN-{asof_date}-{now}-{uuid4().hex[:12]}"
     rows: list[dict] = []
     for engine_cls in ALL_ENGINES:
         engine = engine_cls()
@@ -42,7 +44,8 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
     problems = validate_rows(rows, tickers, asof_date)
     if problems:
         raise SystemExit("ENGINE_SCORES failed checks, nothing written:\n- " + "\n- ".join(problems))
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = out_dir / run_id.replace(":", "")
+    out_dir.mkdir(parents=True, exist_ok=False)
     path = out_dir / f"{asof_date}.csv"
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
@@ -79,12 +82,24 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
         for c in cards:
             w.writerow({k: ("" if c[k] is None else c[k]) for k in CARD_COLUMNS})
     if to_sheet:
-        from lab.sheet_writer import write_rows, write_scores
-        result = write_scores(rows)
-        print(f"ENGINE_SCORES sheet: {result['added']} rows added, {result['updated']} updated, all read back OK")
-        result = write_rows("CARDS", CARD_COLUMNS, cards, "card_id")
-        print(f"CARDS sheet: {result['added']} rows added, {result['updated']} updated, all read back OK")
+        from lab.sheet_writer import publish_forecasts
+        require_live_window(asof_date, datetime.now(timezone.utc))
+        result = publish_forecasts(rows, cards)
+        print(f"ENGINE_SCORES + CARDS: {result['added']} new rows, "
+              f"{result['preserved']} original rows preserved, read back OK")
     return path
+
+
+def require_live_window(day: str, now: datetime) -> None:
+    """Reject backdated/future/late live forecasts. The committee reads at 08:07 London."""
+    from datetime import time
+    london = now.astimezone(ZoneInfo("Europe/London"))
+    if day != london.date().isoformat() or london.time() >= time(8, 7):
+        raise RuntimeError("live forecasts must be published on their own date before 08:07 London; "
+                           "use local research artifacts for reruns")
+    from lab.market_calendar import us_open
+    if not us_open(day):
+        raise RuntimeError("New York closed; no live forecast")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -92,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--date", required=True, help="trading day, YYYY-MM-DD")
     p.add_argument("--sheet", action="store_true", help="also write the rows to the Sheet's ENGINE_SCORES tab")
     args = p.parse_args(argv)
+    if args.sheet:
+        require_live_window(args.date, datetime.now(timezone.utc))
     path = run(args.date, to_sheet=args.sheet)
     print(f"wrote {path}")
     return 0
