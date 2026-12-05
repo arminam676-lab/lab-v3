@@ -113,8 +113,8 @@ class QuantEngine(Engine):
 
     def _load_history(self) -> dict[str, pd.DataFrame]:
         if self._history is None:
-            from lab.data.history import fetch_values, parse_history
-            self._history = parse_history(fetch_values())
+            from lab.data.history import load_history_cached
+            self._history = load_history_cached()
         return self._history
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:

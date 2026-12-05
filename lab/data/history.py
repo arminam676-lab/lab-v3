@@ -65,3 +65,14 @@ def parse_history(values: list[list]) -> dict[str, pd.DataFrame]:
             df = pd.DataFrame(recs).dropna(subset=["close"]).drop_duplicates("date", keep="last")
             out[str(names[start]).strip()] = df.set_index("date").sort_index()
     return out
+
+
+_CACHE: dict[str, pd.DataFrame] | None = None
+
+
+def load_history_cached() -> dict[str, pd.DataFrame]:
+    """Read HISTORY from the Sheet once per run; every engine shares the same copy."""
+    global _CACHE
+    if _CACHE is None:
+        _CACHE = parse_history(fetch_values())
+    return _CACHE

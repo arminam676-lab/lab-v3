@@ -8,10 +8,7 @@ from lab.engines.quant import QuantEngine  # Qlib Alpha158 + LightGBM
 from lab.engines.fundamental import FundamentalEngine  # SEC EDGAR accounts + Alpha Vantage surprises
 
 
-class MacroEngine(NotBuiltEngine):
-    """FRED macro data -> market mood + each stock's past sensitivity (step 1e)."""
-    name = "macro"
-    version = "0.0.0-skeleton"
+from lab.engines.macro import MacroEngine  # FRED mood (Markov regimes) + per-stock behaviour
 
 
 class NewsEngine(NotBuiltEngine):

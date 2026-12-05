@@ -10,3 +10,5 @@
 - Python 3.11 with pinned packages; the daily workflow now scores today's holdings on each push (schedule still off).
 - Shared format: new raw_score column and RAW status (score computed, probability not yet tested); the probability stays empty until back-testing.
 - Fundamental engine v0.1: points from 5 published signals (gross profitability, ROA, ROA change, accruals, asset growth) using SEC EDGAR filings public before the scoring date, plus the latest Alpha Vantage earnings surprise (cached, max 20 calls a day). UK-only companies get NO_DATA until Bloomberg/WRDS. Hand-checked SEC ticker mapping (US 'RR' and 'ONT' are different companies).
+- Macro engine v0.1: 3-state Markov model on VIX since 2005 (calm/normal/stressed; filtered, no hindsight) + each stock's average 20-day return vs S&P in stressed vs other markets; reason names the macro factor (rates, oil, dollar, fear, credit) each stock moved with most over the past year. RAW points.
+- Price history is downloaded once per run and shared by all engines.
