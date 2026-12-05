@@ -71,3 +71,28 @@ def test_duplicate_calls_count_once():
     calls = [{"date": "2026-12-07", "ticker": "A", "call": "UP", "status": "ON_TIME"}] * 2
     outs = [{"date": "2026-12-07", "ticker": "A", "horizon_days": 20, "stock_return_pct": 1.0}]
     assert len(judged_calls(calls, outs, {}, 20)) == 1
+
+
+def test_fair_test_does_not_reward_saying_up_in_a_rising_market():
+    """Engines rank well; Armin mostly says UP in a rising market. His hit rate can look higher,
+    but the fair test (UP picks minus DOWN picks) must side with the engines."""
+    calls, outs, cards = world(you_skill=0.0, eng_skill=0.8, seed=7)
+    rng = np.random.default_rng(1)
+    for c in calls:
+        c["call"] = "UP" if rng.random() < 0.85 else "DOWN"
+    rows = report(calls, outs, cards, "d", "T")
+    assert cell(rows, "engines_same_calls")["verdict"] == "beats the comparison"
+    assert cell(rows, "you_vs_engines")["verdict"] == "worse than the comparison"
+
+
+def test_committee_is_judged_on_beating_the_sp500_where_it_took_a_view():
+    calls = [{"date": "2026-12-07", "ticker": "A", "call": "UP", "status": "ON_TIME"},
+             {"date": "2026-12-07", "ticker": "B", "call": "UP", "status": "ON_TIME"}]
+    outs = [{"date": "2026-12-07", "ticker": "A", "horizon_days": 20, "stock_return_pct": 3.0, "excess_return_pct": -1.0},
+            {"date": "2026-12-07", "ticker": "B", "horizon_days": 20, "stock_return_pct": 2.0, "excess_return_pct": 1.0}]
+    decisions = [{"decision_date": "'2026-12-07", "role": "CIO", "ticker": "A", "stance": "DOWN"},
+                 {"decision_date": "2026-12-07", "role": "CIO", "ticker": "HOLD", "stance": ""},
+                 {"decision_date": "2026-12-07", "role": "PM_A", "ticker": "B", "stance": "DOWN"}]
+    com = cell(report(calls, outs, [], "d", "T", decisions), "you_vs_committee")
+    assert com["n_calls"] == 1                           # only A: the CIO's view; PM rows and HOLD ignored
+    assert com["hit_rate_pct"] == 0.0 and com["compare_hit_rate_pct"] == 100.0

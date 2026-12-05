@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-05 (late) — fair test for your calls; AI committee added (asked for by Armin)
+- The engines' score is a ranking, so judging their bottom half as "DOWN" in a rising market was
+  unfair. Verdicts now use "did the UP picks beat the DOWN picks" for you and the engines; new
+  headline group you_vs_engines compares the two spreads. Hit rates stay as extra info.
+- New group you_vs_committee: where the CIO took a view, both judged on beating the S&P 500.
+
 ## 2026-12-05 — current-engine evidence (proposed for Armin review)
 - Exclude obsolete, incomplete, mixed-run and invalid-timestamp engine cohorts from current judging and tuning. House evidence requires matching engine cohorts and cards.
 - Version-tag learning IDs so legacy evidence cannot supply votes or house probabilities; prefer original live observations over same-engine/date replays for tuning.
