@@ -42,9 +42,13 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
     new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]) for o in stored}, now)
     all_out = stored + new
     track = engine_track(scores + house_rows(cards), all_out, day, now) + decision_track(decisions, all_out, day, now)
+    backtest = [t for t in read_tab(client, "ENGINE_TRACK") if t.get("kind") == "engine_backtest"]
+    latest_bt = {}
+    for t in backtest:                                   # newest back-test record per engine and horizon
+        latest_bt[(t["who"], int(t["horizon_days"]))] = t
     result = {"outcomes": new, "track": track, "weights": None}
     if reweight or pd.Timestamp(day).dayofweek == 0 or not read_tab(client, "COMBINER_WEIGHTS"):
-        result["weights"] = new_weights(track, day, now)
+        result["weights"] = new_weights(track + list(latest_bt.values()), day, now)
     return result
 
 

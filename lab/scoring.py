@@ -128,15 +128,30 @@ def decision_track(decisions: list[dict], outs: list[dict], day: str, now: str) 
     return rows
 
 
+BACKTEST_DAY_WEIGHT = 0.5   # a back-test day counts half as much as a live day
+
+
 def new_weights(track: list[dict], day: str, now: str, horizon: int = 20) -> dict:
-    rec = {r["who"]: r for r in track if r["kind"].startswith("engine") and r["horizon_days"] == horizon
-           and r["who"] in ENGINES}
-    days = max([int(r["n_days"] or 0) for r in rec.values()] or [0])
+    """Engine votes from live and back-test track records (back-test days count half)."""
+    days_eff, corr = {}, {}
+    for e in ENGINES:
+        parts = []
+        for r in track:
+            if r["who"] != e or int(r["horizon_days"]) != horizon or not str(r["kind"]).startswith("engine"):
+                continue
+            n = int(r["n_days"] or 0)
+            if n and r["avg_rank_corr"] not in (None, ""):
+                w = BACKTEST_DAY_WEIGHT if r["kind"] == "engine_backtest" else 1.0
+                parts.append((w * n, float(r["avg_rank_corr"])))
+        d = sum(p[0] for p in parts)
+        days_eff[e] = d
+        corr[e] = sum(p[0] * p[1] for p in parts) / d if d else 0.0
+    days = max(days_eff.values() or [0])
     share = days / (days + PRIOR_DAYS)
-    ev = {e: max(0.0, float(rec[e]["avg_rank_corr"] or 0)) if e in rec else 0.0 for e in ENGINES}
+    ev = {e: max(0.0, corr[e]) for e in ENGINES}
     total = sum(ev.values())
     ev = {e: v / total for e, v in ev.items()} if total > 0 else {e: 0.25 for e in ENGINES}
     w = {e: round((1 - share) * 0.25 + share * ev[e], 4) for e in ENGINES}
     return {"weights_id": day, "date": day, **w, "evidence_share": round(share, 3),
-            "rule": "vote = (1-s) x 25% + s x evidence vote; evidence vote ~ max(0, avg 20-day rank corr); "
-                    f"s = days/(days+{PRIOR_DAYS})", "created_utc": now}
+            "rule": "vote = (1-s) x 25% + s x evidence vote; evidence vote ~ max(0, avg 20-day rank corr), "
+                    f"back-test days count half; s = days/(days+{PRIOR_DAYS})", "created_utc": now}

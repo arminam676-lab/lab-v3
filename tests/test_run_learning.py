@@ -18,7 +18,8 @@ def test_learning_step_end_to_end(monkeypatch):
     tabs = {"ENGINE_SCORES": [head] + rows, "CARDS": [["card_id", "asof_date", "ticker", "house_score"]],
             "DECISIONS": [["decision_id", "decision_date", "role", "ticker", "stance"],
                           ["x", "2026-11-02", "CIO", "A", "UP"]],
-            "OUTCOMES": [OUTCOME_COLUMNS], "COMBINER_WEIGHTS": [WEIGHT_COLUMNS]}
+            "OUTCOMES": [OUTCOME_COLUMNS], "COMBINER_WEIGHTS": [WEIGHT_COLUMNS],
+            "ENGINE_TRACK": [TRACK_COLUMNS]}
     r = run_learning.run("2026-12-31", FakeClient(tabs), hist, "T", reweight=False)
     assert len(r["outcomes"]) == 10
     t = {(x["who"], x["horizon_days"]): x for x in r["track"]}

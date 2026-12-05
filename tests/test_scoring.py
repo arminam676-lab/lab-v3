@@ -59,3 +59,11 @@ def test_decision_track():
            {"role": "PM_A", "stance": "UP", "decision_date": "2026-11-02", "ticker": "E"}]
     t = {(r["who"], r["horizon_days"]): r for r in decision_track(dec, o, "2026-12-31", "T")}
     assert t[("CIO", 20)]["hit_rate_pct"] == 100.0 and t[("PM_A", 20)]["hit_rate_pct"] == 0.0
+
+
+def test_backtest_days_count_half():
+    live = {"who": "quant", "kind": "engine_live", "horizon_days": 20, "n_days": 0, "avg_rank_corr": None}
+    bt = {"who": "quant", "kind": "engine_backtest", "horizon_days": 20, "n_days": 120, "avg_rank_corr": 0.1}
+    w = new_weights([live, bt], "d", "T")
+    assert w["evidence_share"] == 0.5          # 120 back-test days = 60 effective days
+    assert w["quant"] == 0.625                 # half equal vote + half all-evidence (only quant has evidence)
