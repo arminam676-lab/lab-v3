@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-05 — weekly engine report card (approved by Armin)
+- New `lab/report_card.py` + workflow `weekly-report` (Saturdays 08:30 UTC) writes the ENGINE_REPORT tab:
+  for each engine and the house score, 5 and 20 days, back-test and live: average rank correlation per
+  independent period, its t-stat, share of periods right, top-third-minus-bottom-third excess return, and
+  the deflated Sharpe ratio ("% sure it's real" after counting comparisons). Verdict: helping / no evidence
+  yet / hurting; no verdict before 6 separate periods. Judging only: votes and calibration are unchanged.
+- ENGINE_REPORT added to the anonymised dataset export.
+
 ## 2026-12-05 — foundation: an honest scoreboard (approved by Armin)
 Fixes from the read-only leak check (project doc "Lab v3 — leak check"). Nothing about the engines'
 ideas changed; what changed is how results are measured and how much they are trusted.
