@@ -121,7 +121,7 @@ def value_book(units: dict[str, float], cash: float, start: dict[str, dict], his
         if abs(u) < 1e-12:
             continue
         price, d = (None, "")
-        if t in holdings and start.get(t, {}).get("tradeable", False):
+        if t in holdings:   # any holding with a daily close in HISTORY (e.g. ETH) is valued at it
             price, d = last_close_usd(history, holdings[t], upto)
         if price is None:
             price = start[t]["start_price"] if t in start else 0.0

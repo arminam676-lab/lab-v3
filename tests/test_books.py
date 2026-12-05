@@ -76,7 +76,8 @@ def test_orders_then_fills_then_nav(monkeypatch):
     assert f[("COMMITTEE", "LLY")]["fill_date"] == DAY
     assert f[("COMMITTEE", "BP.L")]["fill_date"] == "2026-12-08" and f[("COMMITTEE", "BP.L")]["units"] < 0
     n = {x["book"]: x for x in navs}
-    assert set(n) == {"HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"} and n["HOLD"]["vs_hold_usd"] == 0
+    assert set(n) == {"HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU", "SPY_BENCHMARK"} and n["HOLD"]["vs_hold_usd"] == 0
+    assert n["SPY_BENCHMARK"]["return_since_start_pct"] > 0      # SPY rises in the made-up data
     assert all(set(x) == set(NAV_COLUMNS) for x in navs)
     assert "IGLN.L" in n["HOLD"]["priced_at_start_price"]
 

@@ -87,6 +87,20 @@ def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[
             "price_date": price_date,
             "note": "YOU not connected to eToro yet: equals HOLD" if book == "YOU" else "",
             "run_id": f"BOOKS-{now}", "created_utc": now})
+    # the S&P 500 benchmark: the same starting money put into SPY at the 4 Dec close
+    spy = history.get("SPY")
+    if spy is not None and navs:
+        c0 = spy["close"].loc[:pd.Timestamp("2026-12-04")]
+        c1 = spy["close"].loc[:upto]
+        if len(c0) and len(c1):
+            start_nav = navs[0]["nav_usd"] / (1 + navs[0]["return_since_start_pct"] / 100)
+            nav = start_nav * float(c1.iloc[-1]) / float(c0.iloc[-1])
+            navs.append({"nav_id": f"{day}|SPY_BENCHMARK", "date": day, "book": "SPY_BENCHMARK",
+                         "nav_usd": round(nav, 2), "cash_usd": 0.0, "vs_hold_usd": None,
+                         "return_since_start_pct": round(100 * (nav / start_nav - 1), 3), "positions": 1,
+                         "priced_at_start_price": "", "price_date": c1.index[-1].strftime("%Y-%m-%d"),
+                         "note": "starting money in the S&P 500 (SPY price, dividends not included)",
+                         "run_id": f"BOOKS-{now}", "created_utc": now})
     for n in navs:
         n["vs_hold_usd"] = round(n["nav_usd"] - hold_nav, 2)
     return filled, navs
