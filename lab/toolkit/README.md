@@ -4,7 +4,7 @@ Ready-made, tested formulas for the parts of the lab that come AFTER the engines
 combining their scores, sizing positions, measuring risk, and marking the lab's homework.
 None of this predicts prices. The engines still do that.
 
-The files in `joellewis/` are an unchanged copy of 8 scripts from
+The files in `joellewis/` are an unchanged copy of 11 scripts from
 [JoelLewis/finance_skills](https://github.com/JoelLewis/finance_skills)
 (MIT licence, copied at commit `90a62e2`). Don't edit them; wrap or fix them outside that folder.
 `tests/test_toolkit.py` checks each one against answers worked out by hand or by another library.
@@ -23,6 +23,8 @@ They need numpy and scipy (scipy already comes with scikit-learn).
 | Macro engine | `currencies_and_fx.py` → `InternationalReturn` | Splits a US stock's return into stock move vs pound/dollar move |
 | Learning agent | `performance_metrics.py` → `PerformanceScorecard` | Sharpe, Sortino, how often it beat SPY (batting average), win/loss size |
 | Learning agent | `historical_risk.py` → `HistoricalRiskAnalyzer` | Biggest fall (max drawdown), past VaR, rolling volatility |
+| Learning agent | `performance_attribution.py`, `factor_investing.py` | Used by `lab/learning/review.py` (attribution, "copying SPY?" check) |
+| CIO: is a trade worth its cost | `costs.py` (ours) + `rebalancing.py` | eToro UK costs: spread, 0.5% UK stamp duty on buys, 1% crypto fee; `worth_trading()` only says yes if the expected gain beats 2x the round-trip cost |
 
 ## Known limits (found in testing)
 

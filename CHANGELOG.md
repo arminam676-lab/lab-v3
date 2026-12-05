@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 - Toolkit: unchanged copy of 8 finance-maths scripts from JoelLewis/finance_skills (MIT) in `lab/toolkit/joellewis/`: Black-Litterman (combine engine views by confidence), Kelly and risk-based sizing, risk parity, VaR/CVaR and stress tests, EWMA/GARCH volatility, shrinkage covariance, pound/dollar return split, performance scorecard, drawdowns. 19 new tests with hand-worked answers. Not wired into the daily run yet. Known limits listed in `lab/toolkit/README.md`.
+- Learning tools (`lab/learning/`, not wired into the daily run): back-test that replays the engines on past days, measures whether each stock really beat SPY over 20 trading days, and calibrates each engine's points into a tested probability with no hindsight (Brier score, skill vs a lazy guess, AUC, READY only with 250+ checked rows and skill above 0). Manual `backtest` workflow on GitHub. Attribution (allocation vs selection) and a "is the lab just copying SPY?" check for the learning agent.
+- eToro cost gate (`lab/toolkit/costs.py`): UK fees checked 5 Dec 2026 ($0 commission, 0.5% stamp duty on UK buys, 1% crypto each way; spreads are cautious assumptions). The CIO trades only when the expected gain beats 2x the round-trip cost.
+- PM bias checklist (`agents/pm_bias_checklist.md`): 10 questions each PM answers before voting, adapted from Joel Lewis's finance-psychology skill.
 
 ## 2026-12-04
 - Fresh start (the old lab-v2-engine repo was deleted by Armin).
