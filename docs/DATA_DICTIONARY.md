@@ -303,7 +303,7 @@ committee's own question, beating the S&P 500 (your UP = beat), where the CIO to
 | log_id | `date\|step` |
 | date, step | daily or orders |
 | status | OK or FAILED |
-| detail | e.g. MARKET_CLOSED (US and/or London holiday) |
+| detail | e.g. MARKET_CLOSED (US and/or London holiday); daily publication audit JSON can include the optional `event_calendar` object with check date, freshness, partial coverage, a 14-calendar-day window and source-linked upcoming events. Context only. |
 | github_run_url | link to the run (dropped from exports) |
 | created_utc | |
 

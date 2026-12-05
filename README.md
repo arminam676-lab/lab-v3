@@ -48,4 +48,6 @@ Research integrity, including the experiment register and the original-forecast 
 
 Operational checks and missing-run diagnosis: [monitoring](docs/MONITORING.md).
 
+Upcoming earnings, ex-dividend dates and central-bank decisions: [event calendar](docs/EVENT_CALENDAR.md) (partial, manually verified, context only).
+
 Changes are logged in `CHANGELOG.md`.

@@ -1,5 +1,9 @@
 # Change log
 
+## 2026-12-05 — upcoming event calendar (proposed for Armin review)
+- Source-linked, manually maintained earnings, ex-dividend and central-bank decision dates; a 14-day view in the existing daily health receipt. Partial coverage and staleness stated explicitly.
+- Informational only, after the blind calls. No new schedules, engine inputs, decisions or orders. See docs/EVENT_CALENDAR.md.
+
 ## 2026-12-05 (late) — fair test for your calls; AI committee added (asked for by Armin)
 - The engines' score is a ranking, so judging their bottom half as "DOWN" in a rising market was
   unfair. Verdicts now use "did the UP picks beat the DOWN picks" for you and the engines; new
