@@ -22,7 +22,7 @@ def test_every_holding_gets_one_row_per_engine(tmp_path):
     assert len(rows) == 28 * len(ENGINES)
     # an engine without data or not yet built must never invent a score
     assert all(r["prob_beat_spy_20d"] == "" for r in rows if r["status"] != "OK")
-    assert all(r["status"] == "NOT_BUILT" for r in rows if r["engine"] in ("fundamental", "macro", "news"))
+    assert all(r["status"] == "NOT_BUILT" for r in rows if r["engine"] in ("macro", "news"))
 
 
 def test_rerun_same_day_does_not_duplicate(tmp_path):
@@ -34,7 +34,7 @@ def test_rerun_same_day_does_not_duplicate(tmp_path):
 
 def _ok_row(**overrides):
     r = {"row_id": make_row_id(DAY, "quant", "NVDA"), "asof_date": DAY, "ticker": "NVDA",
-         "engine": "quant", "engine_version": "t", "status": "OK", "prob_beat_spy_20d": 55,
+         "engine": "quant", "engine_version": "t", "status": "OK", "raw_score": 55, "prob_beat_spy_20d": 55,
          "horizon_days": 20, "reason": "test", "data_cutoff": "2026-12-03", "run_id": "r",
          "created_utc": "x"}
     r.update(overrides)
@@ -46,7 +46,10 @@ def test_checks_catch_bad_rows():
     assert validate_rows(full, ["NVDA"], DAY) == []
     assert any("0 to 100" in p for p in validate_rows([_ok_row(prob_beat_spy_20d=150)], ["NVDA"], DAY))
     assert any("future" in p for p in validate_rows([_ok_row(data_cutoff="2026-12-05")], ["NVDA"], DAY))
-    assert any("empty score" in p for p in validate_rows([_ok_row(status="NOT_BUILT")], ["NVDA"], DAY))
+    assert any("empty" in p for p in validate_rows([_ok_row(status="NOT_BUILT")], ["NVDA"], DAY))
+    assert any("empty score" in p for p in validate_rows([_ok_row(status="RAW")], ["NVDA"], DAY))
+    assert validate_rows([_ok_row(status="RAW", prob_beat_spy_20d=None)] +
+                         [_ok_row(row_id=make_row_id(DAY, e, "NVDA"), engine=e) for e in ENGINES[1:]], ["NVDA"], DAY) == []
     assert any("duplicate" in p for p in validate_rows([_ok_row(), _ok_row()], ["NVDA"], DAY))
     assert any("no row" in p for p in validate_rows([_ok_row()], ["NVDA"], DAY))
 

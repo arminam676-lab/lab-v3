@@ -5,10 +5,7 @@ from lab.engines.base import NotBuiltEngine
 from lab.engines.quant import QuantEngine  # Qlib Alpha158 + LightGBM
 
 
-class FundamentalEngine(NotBuiltEngine):
-    """Published company signals (quality, value, estimate changes) -> points formula (step 1e)."""
-    name = "fundamental"
-    version = "0.0.0-skeleton"
+from lab.engines.fundamental import FundamentalEngine  # SEC EDGAR accounts + Alpha Vantage surprises
 
 
 class MacroEngine(NotBuiltEngine):

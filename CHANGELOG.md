@@ -8,3 +8,5 @@
 - Connection check (FRED, Alpha Vantage, Sheet via keyless Google login lab-v3-22303). Prints OK/FAIL only.
 - Quant engine v0.1: Qlib Alpha158 signals + LightGBM, trained on the Sheet's HISTORY (prices in USD, US trading calendar); predicts the chance of beating SPY over 20 trading days; validation AUC shown in every reason. ETH (no volume), IGLN and ANT (no history) get NO_DATA.
 - Python 3.11 with pinned packages; the daily workflow now scores today's holdings on each push (schedule still off).
+- Shared format: new raw_score column and RAW status (score computed, probability not yet tested); the probability stays empty until back-testing.
+- Fundamental engine v0.1: points from 5 published signals (gross profitability, ROA, ROA change, accruals, asset growth) using SEC EDGAR filings public before the scoring date, plus the latest Alpha Vantage earnings surprise (cached, max 20 calls a day). UK-only companies get NO_DATA until Bloomberg/WRDS. Hand-checked SEC ticker mapping (US 'RR' and 'ONT' are different companies).

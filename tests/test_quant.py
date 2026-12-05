@@ -74,7 +74,7 @@ def test_quant_scores_full_history_stocks_and_skips_others(scored):
 
 def test_quant_rows_pass_the_shared_checks(scored):
     asof, _, rows = scored
-    other = [dict(r, engine=e, row_id=f"{asof}|{e}|{r['ticker']}", status="NOT_BUILT", prob_beat_spy_20d=None)
+    other = [dict(r, engine=e, row_id=f"{asof}|{e}|{r['ticker']}", status="NOT_BUILT", prob_beat_spy_20d=None, raw_score=None)
              for e in ("fundamental", "macro", "news") for r in rows]
     full = [dict(r, run_id="r", created_utc="x") for r in rows + other]
     assert validate_rows(full, [h["ticker"] for h in HOLD], asof) == []

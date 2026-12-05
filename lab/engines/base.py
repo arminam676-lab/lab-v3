@@ -13,7 +13,9 @@ class Engine:
         raise NotImplementedError
 
     def row(self, asof_date: str, ticker: str, status: str, prob=None,
-            reason: str = "", data_cutoff: str = "") -> dict:
+            reason: str = "", data_cutoff: str = "", raw=None) -> dict:
+        if status == "OK" and raw is None:
+            raw = prob
         return {
             "row_id": make_row_id(asof_date, self.name, ticker),
             "asof_date": asof_date,
@@ -21,6 +23,7 @@ class Engine:
             "engine": self.name,
             "engine_version": self.version,
             "status": status,
+            "raw_score": raw,
             "prob_beat_spy_20d": prob,
             "horizon_days": HORIZON_DAYS,
             "reason": reason,

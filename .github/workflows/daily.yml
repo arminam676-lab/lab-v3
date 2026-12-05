@@ -38,15 +38,22 @@ jobs:
           service_account: lab-v3-engine@lab-v3-22303.iam.gserviceaccount.com
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+      - name: Restore Alpha Vantage cache (saves the 25 daily calls)
+        uses: actions/cache@v4
+        with:
+          path: data_cache
+          key: data-cache-${{ github.run_id }}
+          restore-keys: data-cache-
       - name: Score holdings
         env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
           python -m lab.run_daily --date "$DAY"
-          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['prob_beat_spy_20d']:>6}  {r['reason'][:110]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
+          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:110]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
       - uses: actions/upload-artifact@v4
         with:
           name: engine-scores

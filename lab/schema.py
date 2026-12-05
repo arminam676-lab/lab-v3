@@ -14,8 +14,10 @@ COLUMNS = [
     "ticker",
     "engine",             # quant | fundamental | macro | news
     "engine_version",
-    "status",             # OK | NO_DATA | NOT_BUILT | ERROR
+    "status",             # OK | RAW | NO_DATA | NOT_BUILT | ERROR
+    "raw_score",          # the engine's own 0-100 score (points, model output)
     "prob_beat_spy_20d",  # 0-100: chance the stock beats the S&P 500 over the next 20 trading days
+                          # (only for OK; RAW = score computed but not yet turned into a tested probability)
     "horizon_days",
     "reason",             # one line, plain words
     "data_cutoff",        # last date of data the engine used (must not be after asof_date)
@@ -24,7 +26,7 @@ COLUMNS = [
 ]
 
 ENGINES = ["quant", "fundamental", "macro", "news"]
-STATUSES = {"OK", "NO_DATA", "NOT_BUILT", "ERROR"}
+STATUSES = {"OK", "RAW", "NO_DATA", "NOT_BUILT", "ERROR"}
 HORIZON_DAYS = 20
 
 
@@ -53,16 +55,21 @@ def validate_rows(rows: list[dict], tickers: list[str], asof_date: str) -> list[
             problems.append(f"{where}: unknown engine")
         if r["status"] not in STATUSES:
             problems.append(f"{where}: unknown status {r['status']}")
-        p = r["prob_beat_spy_20d"]
+        p, raw = r["prob_beat_spy_20d"], r["raw_score"]
+        if r["status"] in ("OK", "RAW"):
+            if not isinstance(raw, (int, float)) or not 0 <= raw <= 100:
+                problems.append(f"{where}: {r['status']} row needs a raw_score from 0 to 100")
+            if not str(r["reason"]).strip():
+                problems.append(f"{where}: {r['status']} row needs a reason")
+            if not r["data_cutoff"]:
+                problems.append(f"{where}: {r['status']} row needs a data_cutoff")
+            elif date.fromisoformat(r["data_cutoff"]) > date.fromisoformat(asof_date):
+                problems.append(f"{where}: data_cutoff is after asof_date (looks into the future)")
+        elif raw not in (None, ""):
+            problems.append(f"{where}: status {r['status']} must have an empty raw_score")
         if r["status"] == "OK":
             if not isinstance(p, (int, float)) or not 0 <= p <= 100:
                 problems.append(f"{where}: OK row needs a score from 0 to 100")
-            if not str(r["reason"]).strip():
-                problems.append(f"{where}: OK row needs a reason")
-            if not r["data_cutoff"]:
-                problems.append(f"{where}: OK row needs a data_cutoff")
-            elif date.fromisoformat(r["data_cutoff"]) > date.fromisoformat(asof_date):
-                problems.append(f"{where}: data_cutoff is after asof_date (looks into the future)")
         elif p not in (None, ""):
             problems.append(f"{where}: status {r['status']} must have an empty score")
     expected = {make_row_id(asof_date, e, t) for e in ENGINES for t in tickers}
