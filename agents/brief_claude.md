@@ -11,18 +11,20 @@ A. ETORO SNAPSHOT (copy only, read-only account)
 
 B. READ (bounded; today = London date)
    - RUN_LOG_V3 last 10 rows A:G (today's daily and orders lines).
-   - CARDS rows for today (find them via column B), columns A:T.
+   - CARDS rows for today (find them via column B), columns A:U.
+   - CALIBRATION: the newest row A:J.
    - DECISIONS rows for today, A:K.
    - V3_ORDERS rows whose decision_date is today, A:T.
    - V3_NAV: the newest date's rows (HOLD, ENGINES_ONLY, COMMITTEE, YOU, SPY_BENCHMARK), A:M.
    - ENGINE_TRACK: the newest date's rows with horizon_days 20, A:N (kinds engine_live, engine_backtest, decision).
    - Fetch the brief page: keep Armin's text under "Your answer" and the line "Concepts so far: ...".
+   - If today's RUN_LOG_V3 daily line says MARKET_CLOSED, still do A, then make the page one short line: "Markets closed today (<detail>). Scoreboard unchanged." and stop.
 
 C. REBUILD THE BRIEF PAGE (replace its whole content), in this order, using Notion callouts and simple tables:
    1. 🎯 gray_bg callout: today's decision in one bold line (the CIO's action(s) and conviction, or HOLD), then what code did with it: each V3_ORDERS row for COMMITTEE with status (PENDING_FILL with trade_usd, or REJECTED with the reason in plain words).
    2. ## 🏁 Scoreboard: table Book | Value | vs doing nothing (HOLD) | since 4 Dec — rows COMMITTEE (AI), ENGINES_ONLY (maths only), YOU (your real trades), HOLD (doing nothing), S&P 500. One plain line on who is ahead. If priced_at_start_price lists tickers, say "still valued at 4 Dec prices: ...".
    3. ## 🧠 How the AI decided: table Stock | 🚀 PM_A | 🛡️ PM_B | ⚖️ CIO, each cell a few words with the card number it rests on. Then one bold line: the key disagreement and whose numbers won.
-   4. ## 📇 Your holdings today: two short tables from today's cards: "Engines like most" (top 5 house_score) and "Engines like least" (bottom 5): Stock | house score | engines above middle (x of y) | risk. One line: what a house score means (0-100, compared with your other holdings, not yet a probability).
+   4. ## 📇 Your holdings today: two short tables from today's cards: "Engines like most" (top 5 house_score) and "Engines like least" (bottom 5): Stock | house score | chance of beating S&P (house_prob_beat_spy_20d, or "-") | engines above middle (x of y) | risk. One line: what a house score means (0-100, compared with your other holdings). If the newest CALIBRATION row says usable NO or there is none, say "No % yet: the house score has not beaten a coin flip on held-out days (Brier <brier_test> vs <brier_test_coinflip>)."
    5. ## 📈 Who has been right so far: from ENGINE_TRACK (20-day): each engine's avg_rank_corr with n_days (say what it means: +1 perfect, 0 no link), and PM_A / PM_B / CIO hit rates with n. If there are no matured results, say "Too early: the first 20-day results arrive about <date of first decision + 28 days>." Always mention that back-test numbers are on our own stocks and only a starting point.
    6. ## 🤖 AI mistake watch: one honest bullet on where today's AI decision could be wrong (thin evidence, engines disagreeing, a very jumpy stock, an engine with no record yet). This trains Armin to spot AI mistakes.
    7. green_bg 📘 callout "Concept of the day": one market idea explained through today's real numbers (e.g. why diversification, what volatility means, why 50 = no information, what a rank correlation is, why costs matter, why a back-test can mislead). Never repeat a concept listed in "Concepts so far".

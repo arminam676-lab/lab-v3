@@ -6,12 +6,12 @@ Sheet ID: 1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4. The rulebook is the RULE
 
 1. READ (bounded)
    - RULES_V3!A1:C20.
-   - CARDS: read column B (asof_date) to find today's rows (decision_date = today's London date), then read only those rows A:T. If there are no cards for today, write nothing, and finish with the message "No cards for <date>: the engine run has not finished or failed."
-   - RUN_LOG_V3 (last 10 rows A:G): find today's "daily" line. If it is missing or FAILED, the first line of your final message is "HEALTH: morning engine run <missing|FAILED> - <detail> <github_run_url>".
+   - CARDS: read column B (asof_date) to find today's rows (decision_date = today's London date), then read only those rows A:U. If there are no cards for today, write nothing, and finish with the message "No cards for <date>: the engine run has not finished or failed."
+   - RUN_LOG_V3 (last 10 rows A:G): find today's "daily" line. If its detail contains MARKET_CLOSED, write nothing and finish with "Markets closed today (<detail>): no decision." If it is missing or FAILED, the first line of your final message is "HEALTH: morning engine run <missing|FAILED> - <detail> <github_run_url>".
    - DECISIONS column A, to check whether today's decisions already exist. If CIO rows for today exist, stop: this run already happened.
 
 2. PM DEBATE (two separate subagents, launched in parallel; general-purpose; they use no tools)
-   Give EACH subagent only: today's cards as a table (ticker, house_score, engines_with_score, engines_above_middle, disagreement, strongest_engine, strongest_reason, quant_prob_beat_spy_20d, quant_rank, fundamental_rank, macro_rank, news_rank, vol_20d_pct, risk_level) and these instructions:
+   Give EACH subagent only: today's cards as a table (ticker, house_score, engines_with_score, engines_above_middle, disagreement, strongest_engine, strongest_reason, quant_prob_beat_spy_20d, house_prob_beat_spy_20d (blank = not yet trustworthy), quant_rank, fundamental_rank, macro_rank, news_rank, vol_20d_pct, risk_level) and these instructions:
    - PM_A persona: "hunts opportunities: which stocks have the strongest, best-agreed engine evidence to own more of?"
    - PM_B persona: "hunts risks: which stocks have weak or conflicting evidence, or are too jumpy for their score?"
    - Pick at most 5 stocks. For each: stance UP (own more), DOWN (own less) or NONE; cited_numbers = the exact card numbers your view rests on (e.g. "house 77.1; quant_rank 91.7; macro_rank 62.5; vol 82.5"); reason <= 25 words, plain English.
