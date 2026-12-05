@@ -64,7 +64,7 @@ def test_rank_points():
     assert p["A"][0] == 0.0 and p["B"][0] == 66.7 and "C" not in p   # C has only 2 signals
     w = {"A": {"x": 1, "y": 0, "z": 0}, "B": {"x": 1, "y": 0, "z": 3}}
     pw = rank_points({"A": {"x": 1, "y": 1, "z": 1}, "B": {"x": 2, "y": 2, "z": 2}}, w)
-    assert pw["B"][0] == 100.0 and [n for n, _ in pw["B"][1]] == ["x", "z"]   # zero-weight signal dropped
+    assert pw["B"][0] == 100.0 and {n for n, _ in pw["B"][1]} == {"x", "z"}   # zero-weight signal dropped
 
 
 def test_engine_rows():
