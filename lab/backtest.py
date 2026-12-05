@@ -7,7 +7,7 @@ each engine scores the holdings using only what was known then:
   macro        uses VIX and FRED data up to that day
   news         has no past news forms, so it sits out
 Then the same scoring as the live system measures who was right (rank correlation with the
-20-day result vs the S&P 500). Results go to BACKTEST_SCORES (every past score, kept for the
+20-day result vs the S&P 500, measured from the next open, counted per independent period). Results go to BACKTEST_SCORES (every past score, kept for the
 dataset) and ENGINE_TRACK (kind engine_backtest).
 
 Caution, written into every track row: these are our own 28 holdings, chosen with hindsight
@@ -68,7 +68,7 @@ def backtest_days(history, every: int) -> list[pd.Timestamp]:
 
 
 def run(history, holdings, macro, edgar, every: int, now: str, log=print) -> tuple[list[dict], list[dict], list[dict]]:
-    quant, fund = QuantEngine(history=history), FundamentalEngine(edgar=edgar, earnings=CacheOnlyEarnings())
+    quant, fund = QuantEngine(history=history, placebo=False), FundamentalEngine(edgar=edgar, earnings=CacheOnlyEarnings())
     mac = MacroEngine(history=history, macro=macro)
     cal = history["SPY"].index
     all_rows, house = [], []

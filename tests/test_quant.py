@@ -92,3 +92,59 @@ def test_stale_history_gives_no_score():
     asof = (days[-1] + pd.Timedelta(days=30)).strftime("%Y-%m-%d")
     rows = QuantEngine(history=parse_history(grid)).score(asof, HOLD[:2])
     assert all(r["status"] == "NO_DATA" and "stale" in r["reason"] for r in rows)
+
+
+# ---------- honest checking (v0.2) ----------
+
+def test_quant_reports_untouched_check_and_placebo(scored):
+    asof, days, rows = scored
+    r = next(x for x in rows if x["ticker"] == "AAA")["reason"]
+    assert "untouched-check AUC" in r and "placebo" in r and "purged windows" in r
+
+
+def test_fit_honestly_keeps_report_window_out_of_training():
+    from lab.engines.quant import HORIZON, REPORT_DAYS, TUNE_DAYS, TUNE_WINDOWS
+    from lab.validation import EMBARGO_DAYS, walk_forward
+    label_known = pd.bdate_range("2025-01-01", periods=480)
+    tunes, report = walk_forward(label_known, TUNE_WINDOWS, TUNE_DAYS, REPORT_DAYS, HORIZON + EMBARGO_DAYS, 120)
+    assert len(tunes) == TUNE_WINDOWS and len(report[1]) == REPORT_DAYS
+    pos = {d: i for i, d in enumerate(label_known)}
+    for train_end, win in tunes + [report]:
+        assert pos[win[0]] - pos[train_end] > HORIZON + EMBARGO_DAYS   # purge + embargo before every window
+    assert tunes[-1][1][-1] < report[1][0]                              # tuning never touches the report window
+
+
+def test_short_history_drops_report_window_then_gives_up():
+    from lab.validation import walk_forward
+    tunes, report = walk_forward(pd.bdate_range("2025-01-01", periods=200), 3, 30, 40, 25, 120)
+    assert tunes and report is None
+    assert walk_forward(pd.bdate_range("2025-01-01", periods=150), 3, 30, 40, 25, 120) == ([], None)
+
+
+def _overlapping_panel(seed=0, n=500, k=8):
+    """Smooth signals + overlapping 20-day answers, nothing truly predictable."""
+    rng = np.random.default_rng(seed)
+    days, frames = pd.bdate_range("2024-01-02", periods=n), []
+    for i in range(k):
+        s = pd.Series(rng.normal(0, 0.01, n), days)
+        f = pd.DataFrame({"m20": s.rolling(20).sum(), "m60": s.rolling(60).sum(), "v20": s.rolling(20).std()})
+        f["y"] = (s[::-1].rolling(20).sum()[::-1].shift(-1) > 0).astype(float)
+        f.iloc[-21:, -1] = np.nan
+        f["instrument"] = f"S{i}"
+        f.index.name = "datetime"
+        frames.append(f.reset_index())
+    d = pd.concat(frames).set_index(["datetime", "instrument"]).sort_index().dropna(subset=["m60"])
+    return d.drop(columns="y"), d["y"]
+
+
+def test_placebo_catches_a_leaky_split_and_passes_an_honest_one():
+    from lab.engines.quant import placebo_auc
+    from lab.validation import PLACEBO_ALERT_AUC
+    X, y = _overlapping_panel()
+    dates = X.index.get_level_values("datetime")
+    rng = np.random.default_rng(0)
+    shuffled = rng.random(len(X)) < 0.7                     # the classic mistake: random rows, not time order
+    leaky = placebo_auc(X, y, shuffled, ~shuffled, rounds=100)
+    u = sorted(set(dates[y.notna().to_numpy()]))
+    honest = placebo_auc(X, y, dates <= u[-66], dates >= u[-40], rounds=100)   # walk-forward with a 25-day gap
+    assert leaky > PLACEBO_ALERT_AUC > honest

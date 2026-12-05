@@ -2,10 +2,12 @@
 
   python -m lab.run_learning --date YYYY-MM-DD [--reweight]
 
-1. Adds newly matured 5- and 20-day outcomes to OUTCOMES.
+1. Adds newly matured 5- and 20-day outcomes to OUTCOMES (measured from the next open).
 2. Writes today's track records (each engine, the house score, PM_A, PM_B, CIO) to ENGINE_TRACK.
+   These judge every live day, including the locked holdout.
 3. On Mondays (or with --reweight) writes new engine votes to COMBINER_WEIGHTS; the combiner
-   uses the newest row. No evidence yet -> equal votes.
+   uses the newest row. No evidence yet -> equal votes. Votes and the calibration learn only
+   from the back-test and live days outside the locked holdout (config/holdout.json).
 """
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ import pandas as pd
 
 from lab.run_books import read_tab
 from lab.scoring import (CALIBRATION_COLUMNS, OUTCOME_COLUMNS, TRACK_COLUMNS, WEIGHT_COLUMNS, calibrate,
-                         decision_track, engine_track, new_weights, outcomes)
+                         current_outcomes, decision_track, engine_track, new_weights, outcomes)
 from lab.universe import load_holdings
 
 
@@ -43,12 +45,16 @@ def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[
 
 
 def run(day: str, client, history, now: str, reweight: bool) -> dict:
+    """Judging uses every live result. Tuning (calibration, engine votes) uses only results
+    outside the locked holdout (config/holdout.json), plus the back-test."""
+    from lab.validation import tuning_rows
     holdings = load_holdings()
     scores = [dict(s, asof_date=str(s["asof_date"])) for s in read_tab(client, "ENGINE_SCORES")]
     cards = read_tab(client, "CARDS")
-    bt_house = backtest_house(read_tab(client, "BACKTEST_SCORES"), holdings, now)
+    bt_rows = [dict(r, asof_date=str(r["asof_date"])) for r in read_tab(client, "BACKTEST_SCORES")]
+    bt_house = backtest_house(bt_rows, holdings, now)
     decisions = read_tab(client, "DECISIONS")
-    stored = read_tab(client, "OUTCOMES")
+    stored = current_outcomes(read_tab(client, "OUTCOMES"))
     spy_days = history["SPY"].index
     score_dates = {}
     for d in sorted({s["asof_date"] for s in scores} | {str(c["asof_date"]) for c in cards}
@@ -58,15 +64,15 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
             score_dates[d] = before[-1].strftime("%Y-%m-%d")
     new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]) for o in stored}, now)
     all_out = stored + new
-    track = engine_track(scores + house_rows(cards), all_out, day, now) + decision_track(decisions, all_out, day, now)
-    backtest = [t for t in read_tab(client, "ENGINE_TRACK") if t.get("kind") == "engine_backtest"]
-    latest_bt = {}
-    for t in backtest:                                   # newest back-test record per engine and horizon
-        latest_bt[(t["who"], int(t["horizon_days"]))] = t
+    live = scores + house_rows(cards)
+    track = engine_track(live, all_out, day, now) + decision_track(decisions, all_out, day, now)
+    # what the tuning steps may learn from: back-test + live days outside the locked holdout
+    tune_live = engine_track(tuning_rows(live), all_out, day, now)
+    tune_bt = engine_track(bt_rows + bt_house, all_out, day, now, source="backtest")
     result = {"outcomes": new, "track": track, "weights": None,
-              "calibration": calibrate(bt_house + house_rows(cards), all_out, day, now)}
+              "calibration": calibrate(tuning_rows(bt_house + house_rows(cards)), all_out, day, now)}
     if reweight or pd.Timestamp(day).dayofweek == 0 or not read_tab(client, "COMBINER_WEIGHTS"):
-        result["weights"] = new_weights(track + list(latest_bt.values()), day, now)
+        result["weights"] = new_weights(tune_live + tune_bt, day, now)
     return result
 
 

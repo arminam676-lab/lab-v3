@@ -2,20 +2,20 @@
 
 Plain words:
 1. OUTCOMES: for every stock and scoring date, once 5 and 20 trading days have passed, its
-   return minus the S&P 500's return over the same days (in US dollars), from the close the
-   engines last saw (data_cutoff). Stored once, shared by every forecast made that day.
+   return minus the S&P 500's return over the same days (in US dollars), measured from the
+   OPEN a trade made that morning would really get (next open), not the close before.
+   Stored once, shared by every forecast made that day.
 2. ENGINE TRACK RECORD: for each engine and each day, did its higher scores go with better
    outcomes? Measured by the rank correlation across that day's stocks (+1 perfect, 0 no link,
-   -1 backwards). The record = the average over days, with the number of days. The quant
-   engine's probabilities also get a Brier score (0.25 = coin flip; lower is better).
+   -1 backwards). Days are first averaged inside their separate 20-day period, then periods
+   are averaged: overlapping days are not separate evidence. The quant engine's probabilities
+   also get a Brier score (0.25 = coin flip; lower is better).
 3. DECISION TRACK RECORD: PM_A, PM_B and the CIO: how often their UP/DOWN calls were right
    (stock beat / lagged the S&P 500), and the average outcome when they said UP vs DOWN.
 4. NEW ENGINE VOTES (weekly): vote = blend of the equal vote (25% each) and an evidence vote
    proportional to each engine's average correlation (0 if negative). The evidence part counts
-   more as days pile up: share = days / (days + 60). After 60 scored days evidence and the
-   equal vote count the same; a lucky week moves the votes very little.
-Overlapping 20-day windows make neighbouring days similar, so the number of days overstates
-how much independent evidence there is. Every row says so.
+   more as independent 20-day periods pile up: share = periods / (periods + 12). Results in
+   the locked holdout (config/holdout.json) are for judging only and never move the votes.
 """
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ from lab.ledger import last_close_usd
 from lab.schema import ENGINES
 
 HORIZONS = (5, 20)
-PRIOR_DAYS = 60
 MIN_STOCKS = 5
 
 OUTCOME_COLUMNS = ["outcome_id", "date", "ticker", "horizon_days", "from_date", "to_date",
@@ -38,9 +37,43 @@ WEIGHT_COLUMNS = ["weights_id", "date", "quant", "fundamental", "macro", "news",
                   "rule", "created_utc"]
 
 
+OUTCOME_METHOD = "v2"   # v2 = from the next open a trade could get; older rows (no suffix) used the prior close
+
+
+def outcome_id(day: str, ticker: str, horizon: int) -> str:
+    return f"{day}|{ticker}|{horizon}|{OUTCOME_METHOD}"
+
+
+def current_outcomes(stored: list[dict]) -> list[dict]:
+    """Only stored outcomes made with today's method (older-method rows stay in the tab as history)."""
+    return [o for o in stored if str(o.get("outcome_id", "")).endswith(f"|{OUTCOME_METHOD}")]
+
+
+def _first_open_usd(history, hold: dict, session: pd.Timestamp | None, cutoff: pd.Timestamp):
+    """(price, date) a trade made on the scoring morning would get: the open of its fill session.
+    Holdings with no open price (e.g. ETH, closes only) fall back to the last close before the
+    decision, marked by from_date being that earlier day."""
+    from lab.ledger import usd_bar
+    df = history.get(hold.get("price_ticker", ""))
+    if session is not None and df is not None and "open" in df.columns:
+        p = usd_bar(history, hold, session, "open")
+        if p is not None and p > 0:
+            return p, session.strftime("%Y-%m-%d")
+    return last_close_usd(history, hold, cutoff)
+
+
 def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates: dict[str, str],
              known: set[str], now: str) -> list[dict]:
-    """New matured outcomes. score_dates: {asof_date: data_cutoff}. known: outcome_ids already stored."""
+    """New matured outcomes. score_dates: {asof_date: data_cutoff}. known: outcome_ids already stored.
+
+    Measured the way a trade would really go (rule 7 fills): from the OPEN of the first session
+    of the stock's own market after the ~08:40 UTC decision (US: that day; London: next day),
+    to the CLOSE `h` US sessions later counting the entry day. The S&P 500 is measured over the
+    same US sessions, from its open. The overnight jump before the decision is no longer counted,
+    because no trade could have caught it.
+    """
+    from lab.ledger import fill_session, usd_bar
+    spy_hold = {"ticker": "SPY", "price_ticker": "SPY", "currency": "USD", "market": "US"}
     spy = history["SPY"]["close"]
     cal = spy.index
     out = []
@@ -48,19 +81,30 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
         c = pd.Timestamp(cutoff)
         if c not in cal:
             continue
-        i = cal.get_loc(c)
+        f_spy = fill_session(history, spy_hold, day)
+        if f_spy is None or f_spy <= c:
+            continue
+        i = cal.get_loc(f_spy)
+        s0 = usd_bar(history, spy_hold, f_spy, "open") if "open" in history["SPY"] else None
+        s0, s0_day = (s0, f_spy) if s0 else (float(spy.loc[c]), c)
         for h in HORIZONS:
-            if i + h >= len(cal):
+            if i + h - 1 >= len(cal):
                 continue
-            end = cal[i + h]
-            spy_r = float(spy.iloc[i + h] / spy.iloc[i] - 1)
+            end = cal[i + h - 1]
+            spy_r = float(spy.iloc[i + h - 1] / s0 - 1)
             for hold in holdings:
-                oid = f"{day}|{hold['ticker']}|{h}"
+                oid = outcome_id(day, hold["ticker"], h)
                 if oid in known:
                     continue
-                p0, d0 = last_close_usd(history, hold, c)
+                hold_m = dict(hold, market=hold.get("market") or "US")
+                p0, d0 = _first_open_usd(history, hold_m, fill_session(history, hold_m, day), c)
                 p1, d1 = last_close_usd(history, hold, end)
-                if p0 is None or p1 is None or d0 != c.strftime("%Y-%m-%d") or d1 <= d0:
+                if p0 is None or p1 is None:
+                    continue
+                c_s = c.strftime("%Y-%m-%d")
+                if d0 < c_s:                  # stale price: the stock did not trade near the decision
+                    continue
+                if d1 < d0 or (d0 == c_s and d1 == d0):   # window must cover at least one session
                     continue
                 r = p1 / p0 - 1
                 out.append({"outcome_id": oid, "date": day, "ticker": hold["ticker"], "horizon_days": h,
@@ -75,33 +119,45 @@ def _excess(outs: list[dict]) -> dict[tuple[str, str, int], float]:
 
 
 def engine_track(scores: list[dict], outs: list[dict], day: str, now: str, source: str = "live") -> list[dict]:
+    """Track record per engine and horizon. Each day's rank correlation is first averaged inside
+    its non-overlapping horizon-day period, then the periods are averaged, so a run of
+    overlapping days counts as the one period it really is. n_blocks = independent periods
+    (kept in memory for the engine votes and written into the note)."""
+    from lab.validation import block_of
     ex = _excess(outs)
     rows = []
     for e in ENGINES + ["house"]:
+        mine = [s for s in scores if s["engine"] == e and s["status"] in ("OK", "RAW")
+                and s.get("raw_score") not in (None, "")]
+        by_day: dict[str, list[dict]] = {}
+        for s in mine:
+            by_day.setdefault(str(s["asof_date"]), []).append(s)
         for h in HORIZONS:
-            per_day, briers, n = [], [], 0
-            mine = [s for s in scores if s["engine"] == e and s["status"] in ("OK", "RAW")
-                    and s.get("raw_score") not in (None, "")]
-            for d in sorted({s["asof_date"] for s in mine}):
-                pairs = [(float(s["raw_score"]), ex[(d, s["ticker"], h)]) for s in mine
-                         if s["asof_date"] == d and (d, s["ticker"], h) in ex]
+            per_block: dict[int, list[float]] = {}
+            briers, n, n_days = [], 0, 0
+            for d in sorted(by_day):
+                todays = [s for s in by_day[d] if (d, s["ticker"], h) in ex]
+                pairs = [(float(s["raw_score"]), ex[(d, s["ticker"], h)]) for s in todays]
                 if len(pairs) >= MIN_STOCKS:
                     a = pd.DataFrame(pairs, columns=["s", "y"])
                     rc = a["s"].rank().corr(a["y"].rank())
                     if not np.isnan(rc):
-                        per_day.append(rc)
+                        per_block.setdefault(block_of(d, h), []).append(rc)
+                        n_days += 1
                 n += len(pairs)
-                for s in mine:
-                    if s["asof_date"] == d and s.get("prob_beat_spy_20d") not in (None, "") and (d, s["ticker"], h) in ex:
+                for s in todays:
+                    if s.get("prob_beat_spy_20d") not in (None, ""):
                         p = float(s["prob_beat_spy_20d"]) / 100
                         briers.append((p - (1.0 if ex[(d, s["ticker"], h)] > 0 else 0.0)) ** 2)
+            blocks = [float(np.mean(v)) for v in per_block.values()]
+            note = (f"{n_days} overlapping days = about {len(blocks)} independent {h}-day periods; "
+                    f"the average counts each period once" if blocks else "no matured forecasts yet")
             rows.append({"track_id": f"{day}|{e}|{h}|{source}", "date": day, "who": e, "kind": f"engine_{source}",
-                         "horizon_days": h, "n_days": len(per_day), "n_forecasts": n,
-                         "avg_rank_corr": round(float(np.mean(per_day)), 4) if per_day else None,
+                         "horizon_days": h, "n_days": n_days, "n_forecasts": n,
+                         "avg_rank_corr": round(float(np.mean(blocks)), 4) if blocks else None,
                          "hit_rate_pct": None, "brier": round(float(np.mean(briers)), 4) if briers else None,
                          "avg_excess_up_pct": None, "avg_excess_down_pct": None,
-                         "note": "days overlap, so real evidence is smaller than n_days" if per_day else "no matured forecasts yet",
-                         "created_utc": now})
+                         "note": note, "created_utc": now, "n_blocks": len(blocks)})
     return rows
 
 
@@ -128,68 +184,120 @@ def decision_track(decisions: list[dict], outs: list[dict], day: str, now: str) 
     return rows
 
 
-BACKTEST_DAY_WEIGHT = 0.5   # a back-test day counts half as much as a live day
+BACKTEST_DAY_WEIGHT = 0.5   # a back-test period counts half as much as a live period
+PRIOR_BLOCKS = 12           # independent 20-day periods (about a year) before evidence and equal votes count the same
+
+
+def _blocks(r: dict, horizon: int) -> float:
+    """Independent periods behind a track row (rows read back from the Sheet lack n_blocks:
+    assume consecutive days, i.e. n_days / horizon)."""
+    if r.get("n_blocks") not in (None, ""):
+        return float(r["n_blocks"])
+    return int(r.get("n_days") or 0) / horizon
 
 
 def new_weights(track: list[dict], day: str, now: str, horizon: int = 20) -> dict:
-    """Engine votes from live and back-test track records (back-test days count half)."""
-    days_eff, corr = {}, {}
+    """Engine votes from live and back-test track records, counted in independent periods.
+
+    Overlapping days are not separate evidence: 60 daily results on 20-day windows are about
+    3 periods. Back-test periods count half. s = periods / (periods + 12): a year of separate
+    periods before the evidence counts as much as the equal vote.
+    """
+    eff, corr = {}, {}
     for e in ENGINES:
         parts = []
         for r in track:
             if r["who"] != e or int(r["horizon_days"]) != horizon or not str(r["kind"]).startswith("engine"):
                 continue
-            n = int(r["n_days"] or 0)
-            if n and r["avg_rank_corr"] not in (None, ""):
+            b = _blocks(r, horizon)
+            if b and r["avg_rank_corr"] not in (None, ""):
                 w = BACKTEST_DAY_WEIGHT if r["kind"] == "engine_backtest" else 1.0
-                parts.append((w * n, float(r["avg_rank_corr"])))
+                parts.append((w * b, float(r["avg_rank_corr"])))
         d = sum(p[0] for p in parts)
-        days_eff[e] = d
+        eff[e] = d
         corr[e] = sum(p[0] * p[1] for p in parts) / d if d else 0.0
-    days = max(days_eff.values() or [0])
-    share = days / (days + PRIOR_DAYS)
+    periods = max(eff.values() or [0])
+    share = periods / (periods + PRIOR_BLOCKS)
     ev = {e: max(0.0, corr[e]) for e in ENGINES}
     total = sum(ev.values())
     ev = {e: v / total for e, v in ev.items()} if total > 0 else {e: 0.25 for e in ENGINES}
     w = {e: round((1 - share) * 0.25 + share * ev[e], 4) for e in ENGINES}
     return {"weights_id": day, "date": day, **w, "evidence_share": round(share, 3),
-            "rule": "vote = (1-s) x 25% + s x evidence vote; evidence vote ~ max(0, avg 20-day rank corr), "
-                    f"back-test days count half; s = days/(days+{PRIOR_DAYS})", "created_utc": now}
+            "rule": "vote = (1-s) x 25% + s x evidence vote; evidence vote ~ max(0, avg 20-day rank corr per "
+                    "independent 20-day period); back-test periods count half; locked-holdout days excluded; "
+                    f"s = periods/(periods+{PRIOR_BLOCKS})", "created_utc": now}
 
 
 CALIBRATION_COLUMNS = ["calibration_id", "date", "intercept", "slope", "n_fit", "n_test", "brier_test",
                        "brier_test_coinflip", "usable", "created_utc"]
 MIN_CALIBRATION = 300
+CAL_HORIZON = 20
+MIN_FIT_PERIODS = 3         # independent 20-day periods before the first test period
+MIN_TEST_PERIODS = 12       # independent 20-day test periods before a % may be shown
+
+
+def calibration_folds(dates: list[str]) -> list[tuple[set[str], set[str]]]:
+    """Walk-forward folds: each separate 20-day period after the first 3 is a test period,
+    fitted only on dates ending at least 20 + 5 trading days before it starts."""
+    from lab.validation import EMBARGO_DAYS, block_of, day_number
+    uniq = sorted(set(dates))
+    blocks = sorted({block_of(d, CAL_HORIZON) for d in uniq})
+    gap = CAL_HORIZON + EMBARGO_DAYS
+    folds = []
+    for b in blocks[MIN_FIT_PERIODS:]:
+        test = {d for d in uniq if block_of(d, CAL_HORIZON) == b}
+        start = min(day_number(d) for d in test)
+        fit = {d for d in uniq if day_number(d) <= start - gap - 1}
+        folds.append((fit, test))
+    return folds
 
 
 def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict | None:
     """Fit chance(beat S&P over 20 days) = 1 / (1 + exp(-(a + b x))), x = (house score - 50) / 50.
 
-    Fitted on the older 70% of dates and tested on the newest 30%: usable only if the test Brier
-    beats always saying 50%. A mild penalty (C=1) keeps the slope modest on small samples.
+    Tested honestly, walk-forward: the dates are cut into separate 20-day periods; each period
+    is predicted by a fit on dates that ended at least 20 + 5 trading days before it (purge +
+    embargo, so no fitting answer overlaps a test answer). Usable only if, over at least 12 such
+    test periods, the test Brier beats always saying 50%. Callers must leave out the locked
+    holdout (lab.validation.tuning_rows). A mild penalty (C=1) keeps the slope modest.
+    n_fit = points in the final fit; n_test = points predicted out of sample.
     """
     from sklearn.linear_model import LogisticRegression
 
+    from lab.validation import block_of
+
     ex = _excess(outs)
-    pts = sorted((r["asof_date"], (float(r["raw_score"]) - 50) / 50, 1 if ex[(r["asof_date"], r["ticker"], 20)] > 0 else 0)
-                 for r in house if r.get("raw_score") not in (None, "") and (r["asof_date"], r["ticker"], 20) in ex)
-    if len(pts) < MIN_CALIBRATION:
+    pts = sorted((r["asof_date"], (float(r["raw_score"]) - 50) / 50,
+                  1 if ex[(r["asof_date"], r["ticker"], CAL_HORIZON)] > 0 else 0)
+                 for r in house if r.get("raw_score") not in (None, "")
+                 and (r["asof_date"], r["ticker"], CAL_HORIZON) in ex)
+    if len(pts) < MIN_CALIBRATION or len({p[2] for p in pts}) < 2:
         return None
-    dates = sorted({p[0] for p in pts})
-    cut = dates[int(len(dates) * 0.7)]
-    fit = [p for p in pts if p[0] < cut]
-    test = [p for p in pts if p[0] >= cut]
-    if len({p[2] for p in fit}) < 2 or not test:
+    preds, test = [], []
+    for fit_dates, test_dates in calibration_folds([p[0] for p in pts]):
+        fit = [p for p in pts if p[0] in fit_dates]
+        in_b = [p for p in pts if p[0] in test_dates]
+        if len(fit) < 50 or len({p[2] for p in fit}) < 2:
+            continue
+        m = LogisticRegression(C=1.0).fit([[p[1]] for p in fit], [p[2] for p in fit])
+        preds += list(m.predict_proba([[p[1]] for p in in_b])[:, 1])
+        test += in_b
+    if not test:
         return None
-    m = LogisticRegression(C=1.0).fit([[p[1]] for p in fit], [p[2] for p in fit])
-    prob = m.predict_proba([[p[1]] for p in test])[:, 1]
-    brier = float(np.mean([(q - p[2]) ** 2 for q, p in zip(prob, test)]))
+    n_periods = len({block_of(p[0], CAL_HORIZON) for p in test})
+    brier = float(np.mean([(q - p[2]) ** 2 for q, p in zip(preds, test)]))
     coin = float(np.mean([(0.5 - p[2]) ** 2 for p in test]))
+    if brier >= coin:
+        usable = "NO"
+    elif n_periods < MIN_TEST_PERIODS:
+        usable = f"NO: only {n_periods} of {MIN_TEST_PERIODS} test periods so far"
+    else:
+        usable = "YES"
     final = LogisticRegression(C=1.0).fit([[p[1]] for p in pts], [p[2] for p in pts])   # refit on all for use
     return {"calibration_id": day, "date": day, "intercept": round(float(final.intercept_[0]), 5),
-            "slope": round(float(final.coef_[0][0]), 5), "n_fit": len(fit), "n_test": len(test),
+            "slope": round(float(final.coef_[0][0]), 5), "n_fit": len(pts), "n_test": len(test),
             "brier_test": round(brier, 5), "brier_test_coinflip": round(coin, 5),
-            "usable": "YES" if brier < coin else "NO", "created_utc": now}
+            "usable": usable, "created_utc": now}
 
 
 def house_probability(house_score, cal: dict | None) -> float | None:

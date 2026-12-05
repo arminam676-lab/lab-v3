@@ -64,6 +64,39 @@ def test_decision_track():
 def test_backtest_days_count_half():
     live = {"who": "quant", "kind": "engine_live", "horizon_days": 20, "n_days": 0, "avg_rank_corr": None}
     bt = {"who": "quant", "kind": "engine_backtest", "horizon_days": 20, "n_days": 120, "avg_rank_corr": 0.1}
+    bt["n_blocks"] = 24                        # 120 back-test days spaced 4 apart = 24 separate periods
     w = new_weights([live, bt], "d", "T")
-    assert w["evidence_share"] == 0.5          # 120 back-test days = 60 effective days
+    assert w["evidence_share"] == 0.5          # 24 back-test periods count as 12, the prior is 12
     assert w["quant"] == 0.625                 # half equal vote + half all-evidence (only quant has evidence)
+
+
+def test_outcomes_start_at_the_next_open():
+    h = hist()
+    for t in h:                                          # opens 1% above the previous close
+        h[t]["open"] = h[t]["close"].shift(1) * 1.01
+    hold = HOLD + [{"ticker": "L", "price_ticker": "A", "currency": "USD", "market": "LSE"}]
+    o = {(x["ticker"], x["horizon_days"]): x for x in outcomes(h, hold, {"2026-11-02": "2026-10-30"}, set(), "T")}
+    a = o[("A", 20)]
+    assert a["from_date"] == "2026-11-02" and a["outcome_id"].endswith("|v2")
+    p0 = h["A"].loc["2026-11-02", "open"]
+    to = h["A"].index[h["A"].index.get_loc(pd.Timestamp("2026-11-02")) + 19]
+    assert a["to_date"] == to.strftime("%Y-%m-%d")
+    assert abs(a["stock_return_pct"] - round(100 * (h["A"].loc[to, "close"] / p0 - 1), 3)) < 1e-9
+    assert o[("L", 20)]["from_date"] == "2026-11-03"     # London fills at the next day's open
+
+
+def test_old_method_outcomes_are_ignored():
+    from lab.scoring import current_outcomes
+    rows = [{"outcome_id": "2026-11-02|A|20"}, {"outcome_id": "2026-11-02|A|20|v2"}]
+    assert current_outcomes(rows) == rows[1:]
+
+
+def test_overlapping_days_count_as_periods_not_days():
+    days = {d.strftime("%Y-%m-%d"): (d - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
+            for d in pd.bdate_range("2026-10-05", "2026-11-20")}
+    o = outcomes(hist(), HOLD, days, set(), "T")
+    t = {(r["who"], r["horizon_days"]): r for r in engine_track([s for d in days for s in scores(d)], o, "2026-12-31", "T")}
+    q = t[("quant", 20)]
+    assert q["n_days"] > 20 and q["n_blocks"] <= 3 and "independent" in q["note"]
+    live = new_weights([q], "2026-12-31", "T")
+    assert live["evidence_share"] == round(q["n_blocks"] / (q["n_blocks"] + 12), 3)

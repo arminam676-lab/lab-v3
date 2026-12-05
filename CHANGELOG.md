@@ -1,5 +1,30 @@
 # Change log
 
+## 2026-12-05 — foundation: an honest scoreboard (approved by Armin)
+Fixes from the read-only leak check (project doc "Lab v3 — leak check"). Nothing about the engines'
+ideas changed; what changed is how results are measured and how much they are trusted.
+- Outcomes are measured from the next open a trade could really get (US same day, London next day),
+  not the close before the decision, so the overnight jump no trade could catch is no longer counted.
+  New outcome ids end in `|v2`; older-method rows stay in OUTCOMES as history and are ignored.
+- Locked holdout (config/holdout.json): live results from 2026-12-07 to 2027-03-31 are for judging
+  only. Calibration and engine votes learn only from the back-test and live days outside it.
+- Quant engine v0.2: settings (number of trees) chosen on 3 purged walk-forward windows (20-day purge
+  + 5-day embargo), honest AUC reported on the newest 40 days never used to choose anything, then the
+  final model retrains on every day whose answer is known (the newest ~80 days are no longer wasted).
+- Placebo check: every live quant run also trains on shuffled answers (each stock gets another
+  stock's answers); it must score about 0.50. Above 0.58 the reason line starts with LEAK WARNING.
+  A test proves it catches the classic leaky (random-row) split.
+- Evidence counted in independent periods: track records average each 20-day (or 5-day) period
+  once; engine votes use periods / (periods + 12) instead of days / (days + 60); back-test periods
+  count half and are recomputed each run from BACKTEST_SCORES with the new outcomes.
+- Calibration: walk-forward over separate 20-day periods, each predicted by a fit that ended 25+
+  trading days earlier; no % until it beats a coin flip over at least 12 test periods.
+- Confirmed with tests, no change needed: the macro mood model is fitted only on VIX up to each
+  scoring day; earnings count only if reported by the day before the decision (now fair, because
+  outcomes start at the next open); all scaling is same-day across holdings or uses past data only.
+- Known optimism, recorded not fixed: fundamental signal weights were chosen from 2006-2025 library
+  evidence; the back-test uses today's 28 holdings (survivor bias). Fix = broad free training data.
+
 ## 2026-12-04
 - Fresh start (the old lab-v2-engine repo was deleted by Armin).
 - Skeleton: four placeholder engines, the shared ENGINE_SCORES format and its checks, a daily runner, tests.

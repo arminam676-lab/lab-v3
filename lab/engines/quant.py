@@ -7,9 +7,11 @@ How it works, in plain words:
    over the next 20 trading days. It only learns from days whose 20-day result was already known.
 4. For the latest day it gives each stock a probability (0-100) of beating the S&P 500.
 
-Rough first version: trained only on the Sheet's ~2 years of our own holdings. Retrained on
-WRDS (thousands of stocks, decades) later. The validation AUC is shown in every reason line,
-so a weak model is visible (0.50 = no better than chance).
+Honest checking (v0.2, see fit_honestly): settings are chosen on purged walk-forward windows,
+the score shown is from a later window never used to choose anything, a placebo run on
+shuffled answers must come out near 0.50, and the final model learns from every day whose
+answer is known. Rough version: trained only on the Sheet's ~2 years of our own holdings;
+retrained on a broad free universe or WRDS later.
 """
 from __future__ import annotations
 
@@ -23,8 +25,10 @@ import pandas as pd
 from lab.engines.base import Engine
 
 HORIZON = 20          # trading days ahead
-VALID_DAYS = 60       # most recent label-known days kept aside to check the model
-EMBARGO = HORIZON     # gap between training and checking periods, so their 20-day windows don't overlap
+TUNE_WINDOWS = 3      # purged walk-forward windows used to choose the number of trees
+TUNE_DAYS = 30        # label-known days per tuning window
+REPORT_DAYS = 40      # newest label-known days, never used to choose anything: the honest check
+MIN_TRAIN_DAYS = 120  # trading days of training before the first tuning window
 MAX_STALE_DAYS = 5    # calendar days the newest price may lag behind the scoring date
 SPY = "SPY"
 FX = "CURRENCY:GBPUSD"
@@ -104,12 +108,117 @@ def qlib_features(root: Path, start: pd.Timestamp, end: pd.Timestamp) -> pd.Data
     return df.replace([np.inf, -np.inf], np.nan)
 
 
+def _auc(y: pd.Series, p) -> float:
+    from sklearn.metrics import roc_auc_score
+    return float(roc_auc_score(y, p)) if y.nunique() == 2 else float("nan")
+
+
+def _train(X, y, rounds: int, valid=None):
+    import lightgbm as lgb
+    if valid is None:
+        return lgb.train(LGB_PARAMS, lgb.Dataset(X, y), num_boost_round=rounds)
+    return lgb.train(LGB_PARAMS, lgb.Dataset(X, y), num_boost_round=rounds,
+                     valid_sets=[lgb.Dataset(*valid)], callbacks=[lgb.early_stopping(30, verbose=False)])
+
+
+def placebo_auc(X: pd.DataFrame, y: pd.Series, train, test, rounds: int) -> float | None:
+    """Average test AUC over 3 runs where every stock gets another stock's answers.
+    An honest split gives about 0.50; a split that leaks gives clearly more."""
+    from lab.validation import shuffled_answers
+    if y.index.get_level_values("instrument").nunique() < 3:
+        return None
+    aucs = []
+    for k in (1, 2, 3):
+        yp = shuffled_answers(y, k)
+        ok_tr, ok_te = train & yp.notna().to_numpy(), test & yp.notna().to_numpy()
+        if yp[ok_tr].nunique() == 2 and yp[ok_te].nunique() == 2:
+            b = _train(X[ok_tr], yp[ok_tr], rounds)
+            aucs.append(_auc(yp[ok_te], b.predict(X[ok_te])))
+    return float(np.mean(aucs)) if aucs else None
+
+
+def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, placebo: bool = True) -> dict | None:
+    """Choose settings on purged walk-forward windows, report on a later untouched window,
+    then train the final model on every day whose answer is known.
+
+    1. TUNE: up to 3 windows of 30 label-known days. For each, train only on days ending
+       HORIZON + EMBARGO (25) trading days before it and let early stopping pick the number of
+       trees. Settings = median of those picks.
+    2. REPORT: the last 40 label-known days, never used to choose anything. Train with the
+       chosen settings on days ending 25 trading days before it; its AUC is the honest score.
+    3. PLACEBO: repeat the report step with every stock given another stock's answers.
+       It must come out near 0.50; if not, something leaks.
+    4. FINAL: retrain on all label-known days (the newest days are no longer wasted).
+    """
+    from lab.validation import EMBARGO_DAYS, PLACEBO_ALERT_AUC, walk_forward
+
+    gap = HORIZON + EMBARGO_DAYS
+    tunes, report = walk_forward(label_known, n_windows=TUNE_WINDOWS, window=TUNE_DAYS, report=REPORT_DAYS,
+                                 gap=gap, min_train=MIN_TRAIN_DAYS)
+    if not tunes:
+        return None
+    dates = X.index.get_level_values("datetime")
+    known = y.notna().to_numpy()
+
+    def rows(start, end):
+        return (dates >= start) & (dates <= end) & known
+
+    picks, tune_aucs = [], []
+    for train_end, win in tunes:
+        tr, te = rows(label_known[0], train_end), rows(win[0], win[-1])
+        if y[tr].nunique() < 2 or y[te].nunique() < 2:
+            continue
+        b = _train(X[tr], y[tr], 400, valid=(X[te], y[te]))
+        picks.append(max(10, b.best_iteration or 400))
+        tune_aucs.append(_auc(y[te], b.predict(X[te], num_iteration=b.best_iteration)))
+    if not picks:
+        return None
+    rounds = int(np.median(picks))
+
+    out = {"rounds": rounds, "tune_windows": len(picks), "tune_auc": float(np.nanmean(tune_aucs)),
+           "report_auc": None, "report_days": 0, "placebo_auc": None, "leak_warning": False}
+    if report is not None:
+        train_end, win = report
+        tr, te = rows(label_known[0], train_end), rows(win[0], win[-1])
+        if y[tr].nunique() == 2 and y[te].nunique() == 2:
+            b = _train(X[tr], y[tr], rounds)
+            out["report_auc"] = _auc(y[te], b.predict(X[te]))
+            out["report_days"] = len(win)
+            if placebo:
+                out["placebo_auc"] = placebo_auc(X, y, tr, te, rounds)
+                if out["placebo_auc"] is not None:
+                    out["leak_warning"] = out["placebo_auc"] > PLACEBO_ALERT_AUC
+
+    final = rows(label_known[0], label_known[-1])
+    out["booster"] = _train(X[final], y[final], rounds)
+    out["n_train"] = int(final.sum())
+    out["train_end"] = label_known[-1]
+    return out
+
+
+def describe_fit(fit: dict) -> str:
+    """One plain line for the reason column."""
+    parts = []
+    if fit.get("leak_warning"):
+        parts.append(f"LEAK WARNING: placebo AUC {fit['placebo_auc']:.2f} should be near 0.50")
+    if fit.get("report_auc") is not None:
+        parts.append(f"untouched-check AUC {fit['report_auc']:.2f} on last {fit['report_days']} days (0.50 = chance)")
+    else:
+        parts.append("no untouched check yet (too little history)")
+    if fit.get("placebo_auc") is not None and not fit.get("leak_warning"):
+        parts.append(f"placebo {fit['placebo_auc']:.2f} (ok near 0.50)")
+    parts.append(f"tuning AUC {fit['tune_auc']:.2f} over {fit['tune_windows']} purged windows")
+    return "; ".join(parts)
+
+
 class QuantEngine(Engine):
     name = "quant"
-    version = "0.1.0"
+    version = "0.2.0"
 
-    def __init__(self, history: dict[str, pd.DataFrame] | None = None):
+    def __init__(self, history: dict[str, pd.DataFrame] | None = None, placebo: bool = True):
         self._history = history  # tests pass history in; live runs read the Sheet
+        self.placebo = placebo   # the back-test turns this off to save time (checked live and in tests)
+        self.last_fit: dict | None = None
 
     def _load_history(self) -> dict[str, pd.DataFrame]:
         if self._history is None:
@@ -118,9 +227,6 @@ class QuantEngine(Engine):
         return self._history
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:
-        import lightgbm as lgb
-        from sklearn.metrics import roc_auc_score
-
         history = self._load_history()
         asof = pd.Timestamp(asof_date)
         if SPY not in history:
@@ -139,28 +245,20 @@ class QuantEngine(Engine):
             dump_qlib(cal, panel, Path(tmp))
             data = qlib_features(Path(tmp), cal[0], cutoff)
 
-        dates = data.index.get_level_values("datetime")
         label_known = cal[: max(0, len(cal) - HORIZON)]   # days whose 20-day result is already known
-        if len(label_known) < VALID_DAYS + EMBARGO + 120:
-            return [self.row(asof_date, h["ticker"], "NO_DATA", reason="not enough history to train",
-                             data_cutoff=cutoff_s) for h in holdings]
-        valid_start = label_known[-VALID_DAYS]
-        train_end = label_known[-(VALID_DAYS + EMBARGO)]
         y = (data["EXCESS20"] > 0).astype(float).where(data["EXCESS20"].notna())
         X = data.drop(columns=["EXCESS20"])
-        train = (dates <= train_end) & y.notna().to_numpy()
-        valid = (dates >= valid_start) & (dates <= label_known[-1]) & y.notna().to_numpy()
-
-        booster = lgb.train(LGB_PARAMS, lgb.Dataset(X[train], y[train]), num_boost_round=400,
-                            valid_sets=[lgb.Dataset(X[valid], y[valid])],
-                            callbacks=[lgb.early_stopping(30, verbose=False)])
-        p_valid = booster.predict(X[valid], num_iteration=booster.best_iteration)
-        auc = roc_auc_score(y[valid], p_valid) if y[valid].nunique() == 2 else float("nan")
-
+        fit = fit_honestly(X, y, label_known, placebo=self.placebo)
+        if fit is None:
+            return [self.row(asof_date, h["ticker"], "NO_DATA", reason="not enough history to train",
+                             data_cutoff=cutoff_s) for h in holdings]
+        booster = fit["booster"]
+        dates = data.index.get_level_values("datetime")
         today = X[dates == cutoff]
-        probs = booster.predict(today, num_iteration=booster.best_iteration) if len(today) else []
+        probs = booster.predict(today) if len(today) else []
         by_inst = dict(zip(today.index.get_level_values("instrument"), probs))
-        n_train = int(train.sum())
+        self.last_fit = {k: v for k, v in fit.items() if k != "booster"}
+        check = describe_fit(fit)
 
         rows = []
         for h in holdings:
@@ -175,6 +273,6 @@ class QuantEngine(Engine):
                 continue
             rows.append(self.row(
                 asof_date, t, "OK", prob=round(float(p) * 100, 1), data_cutoff=cutoff_s,
-                reason=(f"Qlib Alpha158 + LightGBM; trained on {n_train} stock-days to {train_end:%Y-%m-%d}; "
-                        f"check AUC {auc:.2f} (0.50 = chance); rough v0.1, small data")))
+                reason=(f"Qlib Alpha158 + LightGBM; trained on {fit['n_train']} stock-days to "
+                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2, small data")[:300]))
         return rows
