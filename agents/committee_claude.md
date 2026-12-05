@@ -7,6 +7,7 @@ Sheet ID: 1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4. The rulebook is the RULE
 1. READ (bounded)
    - RULES_V3!A1:C20.
    - CARDS: read column B (asof_date) to find today's rows (decision_date = today's London date), then read only those rows A:T. If there are no cards for today, write nothing, and finish with the message "No cards for <date>: the engine run has not finished or failed."
+   - RUN_LOG_V3 (last 10 rows A:G): find today's "daily" line. If it is missing or FAILED, the first line of your final message is "HEALTH: morning engine run <missing|FAILED> - <detail> <github_run_url>".
    - DECISIONS column A, to check whether today's decisions already exist. If CIO rows for today exist, stop: this run already happened.
 
 2. PM DEBATE (two separate subagents, launched in parallel; general-purpose; they use no tools)
