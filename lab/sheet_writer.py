@@ -42,6 +42,16 @@ class SheetsClient:
         q = urllib.parse.urlencode({"valueRenderOption": "UNFORMATTED_VALUE"})
         return self._call(f"{self.base}/values/{urllib.parse.quote(a1)}?{q}").get("values", [])
 
+    def ensure_rows(self, tab: str, needed: int) -> None:
+        """Add empty rows to a tab when the writes would go past its last row."""
+        meta = self._call(f"{self.base}?fields=sheets.properties")
+        for sh in meta.get("sheets", []):
+            p = sh["properties"]
+            if p["title"] == tab and p["gridProperties"]["rowCount"] < needed:
+                extra = needed - p["gridProperties"]["rowCount"] + 1000
+                self._call(f"{self.base}:batchUpdate", {"requests": [{"appendDimension": {
+                    "sheetId": p["sheetId"], "dimension": "ROWS", "length": extra}}]})
+
     def put_many(self, updates: list[tuple[str, list[list]]]) -> None:
         body = {"valueInputOption": "RAW", "data": [{"range": a1, "values": v} for a1, v in updates]}
         self._call(f"{self.base}/values:batchUpdate", body)
@@ -83,6 +93,8 @@ def write_rows(tab: str, columns: list[str], rows: list[dict], id_key: str, clie
     if new:
         start = last + 1
         updates.append((f"{tab}!A{start}:{last_col}{start + len(new) - 1}", new))
+        if hasattr(client, "ensure_rows"):
+            client.ensure_rows(tab, start + len(new))
     client.put_many(updates)
 
     # read back and compare every row

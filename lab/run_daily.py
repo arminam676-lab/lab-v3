@@ -55,7 +55,19 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
         history = load_history_cached() if to_sheet else None
     except Exception as exc:
         print(f"risk level skipped: price history unavailable ({type(exc).__name__})")
-    cards = build_cards(rows, holdings, asof_date, run_id, now, history=history)
+    weights = None
+    if to_sheet:   # engine votes from the learning step (newest COMBINER_WEIGHTS row), else equal
+        try:
+            from lab.run_books import read_tab
+            from lab.sheet_writer import SheetsClient
+            w = read_tab(SheetsClient(), "COMBINER_WEIGHTS")
+            if w:
+                last = w[-1]
+                weights = {e: float(last[e]) for e in ("quant", "fundamental", "macro", "news")}
+                print(f"engine votes from COMBINER_WEIGHTS {last['date']}: {weights}")
+        except Exception as exc:
+            print(f"engine votes: using the equal votes in config ({type(exc).__name__})")
+    cards = build_cards(rows, holdings, asof_date, run_id, now, history=history, weights=weights)
     with open(out_dir / f"{asof_date}_cards.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=CARD_COLUMNS)
         w.writeheader()

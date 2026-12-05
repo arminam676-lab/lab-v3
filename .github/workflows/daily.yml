@@ -46,6 +46,13 @@ jobs:
           path: data_cache
           key: data-cache-${{ github.run_id }}
           restore-keys: data-cache-
+      - name: Learning step (outcomes, track records, Monday engine votes)
+        if: github.event_name != 'push'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          python -m lab.run_learning --date "$DAY"
       - name: Score holdings
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}

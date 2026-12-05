@@ -1,0 +1,61 @@
+import numpy as np
+import pandas as pd
+
+from lab.scoring import decision_track, engine_track, new_weights, outcomes
+
+
+def hist():
+    idx = pd.bdate_range("2026-10-01", "2026-12-31")
+    h = {"SPY": pd.DataFrame({"close": np.linspace(100, 110, len(idx))}, idx)}
+    # A rises fastest, E falls: a perfect ranking is A > B > C > D > E
+    for k, t in enumerate("ABCDE"):
+        h[t] = pd.DataFrame({"close": np.linspace(100, 100 * (1.3 - 0.1 * k), len(idx))}, idx)
+    return h
+
+
+HOLD = [{"ticker": t, "price_ticker": t, "currency": "USD"} for t in "ABCDE"]
+
+
+def test_outcomes_need_the_full_horizon():
+    o = outcomes(hist(), HOLD, {"2026-11-02": "2026-10-30", "2026-12-30": "2026-12-29"}, set(), "T")
+    assert {x["horizon_days"] for x in o} == {5, 20}
+    assert all(x["date"] == "2026-11-02" for x in o)          # the late date has not matured yet
+    a20 = next(x for x in o if x["ticker"] == "A" and x["horizon_days"] == 20)
+    assert a20["excess_return_pct"] > 0 and a20["from_date"] == "2026-10-30"
+    assert outcomes(hist(), HOLD, {"2026-11-02": "2026-10-30"}, {x["outcome_id"] for x in o}, "T") == []
+
+
+def scores(day, good=True):
+    vals = dict(zip("ABCDE", (90, 70, 50, 30, 10) if good else (10, 30, 50, 70, 90)))
+    return [{"asof_date": day, "engine": e, "ticker": t, "status": "RAW", "raw_score": v,
+             "prob_beat_spy_20d": None} for e in ("quant", "macro") for t, v in vals.items()]
+
+
+def test_track_and_weights():
+    days = {d.strftime("%Y-%m-%d"): (d - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
+            for d in pd.bdate_range("2026-10-05", "2026-11-20")}
+    o = outcomes(hist(), HOLD, days, set(), "T")
+    sc = [s for d in days for s in scores(d)]
+    for s in sc:                                   # make macro backwards
+        if s["engine"] == "macro":
+            s["raw_score"] = 100 - s["raw_score"]
+    t = {(r["who"], r["horizon_days"]): r for r in engine_track(sc, o, "2026-12-31", "T")}
+    assert t[("quant", 20)]["avg_rank_corr"] == 1.0 and t[("macro", 20)]["avg_rank_corr"] == -1.0
+    assert t[("news", 20)]["n_days"] == 0
+    w = new_weights(list(t.values()), "2026-12-31", "T")
+    assert w["quant"] > 0.25 > w["macro"] and abs(sum(w[e] for e in ("quant", "fundamental", "macro", "news")) - 1) < 1e-3
+    assert 0 < w["evidence_share"] < 0.5
+
+
+def test_no_evidence_keeps_equal_votes():
+    w = new_weights([], "2026-12-07", "T")
+    assert w["quant"] == w["news"] == 0.25 and w["evidence_share"] == 0
+
+
+def test_decision_track():
+    o = outcomes(hist(), HOLD, {"2026-11-02": "2026-10-30"}, set(), "T")
+    dec = [{"role": "CIO", "stance": "UP", "decision_date": "2026-11-02", "ticker": "A"},
+           {"role": "CIO", "stance": "DOWN", "decision_date": "2026-11-02", "ticker": "E"},
+           {"role": "PM_A", "stance": "UP", "decision_date": "2026-11-02", "ticker": "E"}]
+    t = {(r["who"], r["horizon_days"]): r for r in decision_track(dec, o, "2026-12-31", "T")}
+    assert t[("CIO", 20)]["hit_rate_pct"] == 100.0 and t[("PM_A", 20)]["hit_rate_pct"] == 0.0
