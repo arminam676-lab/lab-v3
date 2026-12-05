@@ -160,7 +160,7 @@ and no future tuning (quant settings, nightly changes) may either. Armin reviews
 ### OUTCOMES (code, learning step) — what really happened
 | Column | Meaning |
 |---|---|
-| outcome_id | `date\|ticker\|horizon\|v2`. v2 (from 5 Dec 2026) = measured from the next open a trade could get. Older rows without `\|v2` used the close before the decision; they stay as history and the learning step ignores them |
+| outcome_id | `date\|ticker\|horizon\|v3`. v3 (from 5 Dec 2026) = measured from the next open a trade could get; the S&P 500 leg starts when the stock's leg starts (London: SPY's last close before the London fill) and an outcome is only stored once the stock has a price on its own last session in the window. Older `\|v2` rows (S&P from its US open for every stock) and rows without a suffix (close before the decision) stay as history and the learning step ignores them |
 | date | the scoring day |
 | ticker, horizon_days | 5 or 20 |
 | from_date, to_date | the price window: from_date = the open of the first session after the ~08:40 UTC decision (US same day, London next day); for holdings with no open price (ETH) it falls back to the close before the decision |

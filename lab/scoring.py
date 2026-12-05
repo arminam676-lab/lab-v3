@@ -37,7 +37,9 @@ WEIGHT_COLUMNS = ["weights_id", "date", "quant", "fundamental", "macro", "news",
                   "rule", "created_utc"]
 
 
-OUTCOME_METHOD = "v2"   # v2 = from the next open a trade could get; older rows (no suffix) used the prior close
+OUTCOME_METHOD = "v3"   # v3 = v2 plus: the S&P leg starts when the stock's own leg starts (London: SPY close
+                        # before the London fill) and the stock must have a price on its own last session
+                        # v2 = from the next open a trade could get; older rows (no suffix) used the prior close
 
 
 def outcome_id(day: str, ticker: str, horizon: int) -> str:
@@ -68,9 +70,12 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
 
     Measured the way a trade would really go (rule 7 fills): from the OPEN of the first session
     of the stock's own market after the ~08:40 UTC decision (US: that day; London: next day),
-    to the CLOSE `h` US sessions later counting the entry day. The S&P 500 is measured over the
-    same US sessions, from its open. The overnight jump before the decision is no longer counted,
-    because no trade could have caught it.
+    to the CLOSE `h` US sessions later counting the entry day. The S&P 500 is measured from the
+    same moment as the stock: US stocks from SPY's open on the fill day; London stocks (which fill
+    at the next London open, before New York opens) from SPY's last close before that fill. Both
+    legs end at the same close. The overnight jump before the decision is not counted, because no
+    trade could have caught it. An outcome is only stored once the stock has a price on the last
+    session of its own market inside the window; otherwise it is retried on a later day.
     """
     from lab.ledger import fill_session, usd_bar
     spy_hold = {"ticker": "SPY", "price_ticker": "SPY", "currency": "USD", "market": "US"}
@@ -91,13 +96,14 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
             if i + h - 1 >= len(cal):
                 continue
             end = cal[i + h - 1]
-            spy_r = float(spy.iloc[i + h - 1] / s0 - 1)
+            spy_end = float(spy.iloc[i + h - 1])
             for hold in holdings:
                 oid = outcome_id(day, hold["ticker"], h)
                 if oid in known:
                     continue
                 hold_m = dict(hold, market=hold.get("market") or "US")
-                p0, d0 = _first_open_usd(history, hold_m, fill_session(history, hold_m, day), c)
+                f_stock = fill_session(history, hold_m, day)
+                p0, d0 = _first_open_usd(history, hold_m, f_stock, c)
                 p1, d1 = last_close_usd(history, hold, end)
                 if p0 is None or p1 is None:
                     continue
@@ -106,12 +112,41 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
                     continue
                 if d1 < d0 or (d0 == c_s and d1 == d0):   # window must cover at least one session
                     continue
+                if not _end_is_current(history, hold_m, end, d1):
+                    continue                  # the stock's prices lag: retry on a later day
+                if hold_m["market"] == "US" or d0 == c_s:
+                    spy_r = spy_end / s0 - 1
+                else:                         # London fill: SPY from its last close before the fill
+                    before = spy.loc[:pd.Timestamp(d0) - pd.Timedelta(days=1)]
+                    if before.empty:
+                        continue
+                    spy_r = spy_end / float(before.iloc[-1]) - 1
                 r = p1 / p0 - 1
                 out.append({"outcome_id": oid, "date": day, "ticker": hold["ticker"], "horizon_days": h,
                             "from_date": d0, "to_date": d1, "stock_return_pct": round(100 * r, 3),
                             "spy_return_pct": round(100 * spy_r, 3),
                             "excess_return_pct": round(100 * (r - spy_r), 3), "created_utc": now})
     return out
+
+
+def _end_is_current(history, hold: dict, end: pd.Timestamp, d1: str) -> bool:
+    """True when the stock's last close in the window is on the last session its own market had
+    on or before `end`. A gap (late or missing price rows) is not accepted as a real holiday."""
+    df = history.get(hold.get("price_ticker", ""))
+    if df is None or df.index.max() < end:
+        return False                       # the stock's history has not caught up with SPY yet
+    if d1 == end.strftime("%Y-%m-%d"):
+        return True
+    market = hold.get("market") or "US"
+    if market == "US":
+        return False                       # same calendar as SPY: the end day must be there
+    try:
+        import exchange_calendars as xc
+        cal = xc.get_calendar("XLON" if market in ("LSE", "UK", "LON") else "XNYS")
+        sessions = cal.sessions_in_range(pd.Timestamp(d1) + pd.Timedelta(days=1), end)
+        return len(sessions) == 0          # only home-market holidays between d1 and end
+    except Exception:                      # unknown market or no calendar: prices that skip days are
+        return pd.Timestamp(d1) >= end - pd.Timedelta(days=4)   # only accepted over a long weekend
 
 
 def _excess(outs: list[dict]) -> dict[tuple[str, str, int], float]:

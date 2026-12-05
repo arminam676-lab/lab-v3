@@ -2,7 +2,8 @@
 
 Every book starts from Armin's real portfolio, so every dollar amount and unit count would reveal
 the account size. They are all rescaled to "per $100,000 at the 4 Dec 2026 start". Prices,
-percentages, scores and dates are unchanged. The raw eToro snapshot, run links and eToro
+percentages, scores and dates are unchanged; any "$" figure inside free text (such as an order's
+reject_reason) is replaced by "$[redacted]". The raw eToro snapshot, run links and eToro
 timestamps are never exported; Bloomberg files are never read.
 
     python -m lab.export_dataset --out dataset
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +25,12 @@ NEVER = {"ETORO_SNAPSHOT"}
 MONEY = {"V3_ORDERS": ["trade_usd", "est_cost_usd", "units"],
          "V3_NAV": ["nav_usd", "cash_usd", "vs_hold_usd"]}
 DROP = {"github_run_url", "etoro_asof_utc", "agent_run_id"}
+DOLLARS = re.compile(r"\$\s?[\d,]+(?:\.\d+)?\s?[kKmM]?")   # dollar figures inside free text
+
+
+def redact_dollars(text):
+    """Free text (e.g. an old order's reject_reason) can quote raw cash; replace every $ figure."""
+    return DOLLARS.sub("$[redacted]", text) if isinstance(text, str) else text
 
 
 def start_value(start: dict[str, dict] | None = None) -> float:
@@ -39,6 +47,9 @@ def anonymise(tab: str, rows: list[dict], scale: float) -> list[dict]:
         for col in MONEY.get(tab, []):
             if r.get(col) not in (None, ""):
                 r[col] = round(float(r[col]) * scale, 6)
+        for k, v in r.items():
+            if k not in MONEY.get(tab, []):
+                r[k] = redact_dollars(v)
         out.append(r)
     return out
 

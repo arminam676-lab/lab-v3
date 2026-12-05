@@ -121,8 +121,11 @@ def report(sources: dict[str, list[dict]], outs: list[dict], day: str, now: str,
             row["top_minus_bottom_pct"] = round(float(np.mean([r[1] for r in res])), 3)
             if n >= 2 and ic.std(ddof=1) > 0:
                 row["ic_tstat"] = round(float(ic.mean() / (ic.std(ddof=1) / np.sqrt(n))), 2)
-            p_up = deflated_sharpe(ic, n_trials, spread)
-            p_down = deflated_sharpe(-ic, n_trials, spread)
+            # floor: under pure luck a Sharpe measured on n periods varies by about 1/sqrt(n), so the
+            # bar for "best of n_trials" never drops to 0 just because few cells have a Sharpe yet
+            used = max(spread, 1 / np.sqrt(n))
+            p_up = deflated_sharpe(ic, n_trials, used)
+            p_down = deflated_sharpe(-ic, n_trials, used)
             if p_up is not None:
                 row["prob_real_pct"] = round(100 * p_up, 1)
             if n < MIN_PERIODS:

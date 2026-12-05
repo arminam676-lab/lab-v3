@@ -2,7 +2,7 @@
   "version": "V3.0",
   "approved": "2026-12-05 by Armin (in chat)",
   "paper_only": true,
-  "books": ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"],
+  "books": ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU", "TREND_200D"],
   "books_start": "real eToro holdings at the 2026-12-04 close",
   "max_actions_per_day": 2,
   "conviction_levels": [1, 2, 3],

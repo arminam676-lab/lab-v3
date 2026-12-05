@@ -55,3 +55,21 @@ def test_exit_sells_everything_and_pays_uk_costs():
     o = run([{"ticker": "BP.L", "action": "EXIT", "conviction": 1}])
     assert o[0]["status"] == "PENDING_FILL" and o[0]["trade_pct"] == -5.3
     assert o[0]["est_cost_usd"] == round(5.3 / 100 * 113757.0 * 0.1 / 100, 2)
+
+
+def test_second_action_on_the_same_ticker_is_rejected_with_its_own_id():
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3},
+             {"ticker": "LLY", "action": "TRIM", "conviction": 2}], cash=10000)
+    assert o[0]["status"] == "PENDING_FILL" and o[0]["order_id"] == f"{DAY}|COMMITTEE|LLY"
+    assert o[1]["status"] == "REJECTED" and "second action" in o[1]["reject_reason"]
+    assert len({x["order_id"] for x in o}) == 2
+
+
+def test_cash_rejection_quotes_percent_not_dollars():
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3}], cash=100)
+    assert "$" not in o[0]["reject_reason"] and "%" in o[0]["reject_reason"]
+
+
+def test_rules_list_every_book_the_ledger_keeps():
+    from lab.ledger import BOOKS
+    assert R["books"] == BOOKS

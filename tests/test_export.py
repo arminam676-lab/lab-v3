@@ -30,3 +30,11 @@ def test_snapshot_never_exported(tmp_path):
     assert "ETORO_SNAPSHOT" not in counts and not (tmp_path / "ETORO_SNAPSHOT.csv").exists()
     text = (tmp_path / "V3_ORDERS.csv").read_text()
     assert ",500" in text and ",1000," not in text           # price kept, dollars rescaled
+
+
+def test_dollar_figures_in_free_text_are_redacted():
+    rows = [{"order_id": "o", "trade_usd": "1000", "units": "2",
+             "reject_reason": "not enough cash ($12,345 left, needs $1,234.50)"}]
+    out = anonymise("V3_ORDERS", rows, 0.5)[0]
+    assert "12,345" not in out["reject_reason"] and "1,234" not in out["reject_reason"]
+    assert out["reject_reason"].count("$[redacted]") == 2 and out["trade_usd"] == 500.0

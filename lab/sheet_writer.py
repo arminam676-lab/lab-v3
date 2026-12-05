@@ -52,6 +52,11 @@ class SheetsClient:
                 self._call(f"{self.base}:batchUpdate", {"requests": [{"appendDimension": {
                     "sheetId": p["sheetId"], "dimension": "ROWS", "length": extra}}]})
 
+    def append(self, a1: str, values: list[list]) -> None:
+        """Server-side append after the last row of the table: two writers cannot pick the same rows."""
+        q = urllib.parse.urlencode({"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"})
+        self._call(f"{self.base}/values/{urllib.parse.quote(a1)}:append?{q}", {"values": values})
+
     def put_many(self, updates: list[tuple[str, list[list]]]) -> None:
         body = {"valueInputOption": "RAW", "data": [{"range": a1, "values": v} for a1, v in updates]}
         self._call(f"{self.base}/values:batchUpdate", body)
@@ -172,21 +177,29 @@ def write_rows(tab: str, columns: list[str], rows: list[dict], id_key: str, clie
             updates.append((f"{tab}!A{n}:{last_col}{n}", values))
         else:
             new.append(values[0])
+    ids = [str(r[id_key]) for r in rows]
+    if len(ids) != len(set(ids)):
+        raise RuntimeError(f"{tab}: duplicate {id_key} in one write; nothing written")
+    if updates:
+        client.put_many(updates)
     if new:
-        start = last + 1
-        updates.append((f"{tab}!A{start}:{last_col}{start + len(new) - 1}", new))
-        if hasattr(client, "ensure_rows"):
-            client.ensure_rows(tab, start + len(new))
-    client.put_many(updates)
+        if hasattr(client, "append"):      # real Sheet: atomic append, safe if another job writes too
+            client.append(f"{tab}!A1:{last_col}", new)
+        else:                              # in-memory test stand-ins
+            start = last + 1
+            client.put_many([(f"{tab}!A{start}:{last_col}{start + len(new) - 1}", new)])
 
-    # read back and compare every row
+    # read back and compare every row; an ID that now appears twice means another writer collided
     back = client.get(f"{tab}!A2:{last_col}")
-    by_id = {str(b[0]): b for b in back if b}
+    by_id: dict[str, list] = {}
+    for b in back:
+        if b and str(b[0]).strip():
+            by_id.setdefault(str(b[0]), []).append(b)
     bad = []
     for r in rows:
-        got = by_id.get(r[id_key])
+        matches = by_id.get(str(r[id_key]), [])
         want = [_cell(r[c]) for c in columns]
-        got = (list(got) + [""] * len(columns))[:len(columns)] if got else None
+        got = (list(matches[0]) + [""] * len(columns))[:len(columns)] if len(matches) == 1 else None
         if got is None or not all(_same(g, w) for g, w in zip(got, want)):
             bad.append(r[id_key])
     if bad:

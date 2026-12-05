@@ -1,5 +1,28 @@
 # Change log
 
+## 2026-12-05 — code review fixes (proposed for Armin review)
+- Outcomes v3 (`OUTCOME_METHOD`): London stocks are now compared with the S&P 500 from SPY's last
+  close before the London fill (it used to start at SPY's open the day before the stock's leg, adding
+  one extra US session). An outcome is only stored once the stock has a price on its own market's last
+  session in the window; lagging price rows are retried on a later day instead of being stored short.
+  v2 rows stay in OUTCOMES as history and are ignored by learning.
+- Books: the start value for "return since start" is the frozen 4 Dec value (units x start price), so
+  a split back-adjusting HISTORY no longer moves every book's return or the S&P benchmark's money.
+- Privacy: cash rejections quote % of the book, not dollars; the dataset export also replaces any
+  "$" figure in free text with "$[redacted]".
+- Sheet writer: new rows go through the Sheets append call (two jobs can no longer pick the same rows);
+  duplicate IDs in one write are refused and an ID found twice on read-back fails the run.
+- Orders: a second CIO action on the same ticker in a day is rejected with its own order ID.
+- Workflows: scoring runs even if the learning step fails; manual inputs go through `env:` and are
+  checked; every job that logs in to the Sheet runs only on main; a manual orders date gets the same
+  holiday check and future dates are refused.
+- Report card: the deflated-Sharpe bar never drops to zero when few cells have results (spread floor
+  1/sqrt(periods)), so registered tries count from week one.
+- HISTORY is read as `A1:ZZ` (all rows) and the run fails if it ever fills the whole range.
+- Notes added: back-test fundamental/house rows say the library weights overlap the test days;
+  Bloomberg exports are latest (restated) figures, not as first reported.
+- rules_v3.json lists the TREND_200D book; duplicated changelog lines removed.
+
 ## 2026-12-05 — research integrity (proposed for Armin review)
 - Freeze quant/macro fitting and learning inputs at the approved holdout boundary, including forward labels crossing the start.
 - Preserve the original live engine scores and cards as one batch; separate rerun artifacts; pushes and PRs run tests only.
@@ -57,8 +80,6 @@ ideas changed; what changed is how results are measured and how much they are tr
 - Combiner v0.1: each engine's scores become ranks among today's holdings (0-100), averaged with weights from config/combiner_weights.json (equal until track records exist) into one card per stock: house score, engines with a score, engines above the middle, disagreement, strongest engine and its reason, quant probability, 20-day volatility and risk level. Written to the Sheet's CARDS tab (same safety rules as ENGINE_SCORES). The house score is not yet a probability.
 - Daily schedule ON: engines + cards run Mon-Fri 06:15 UTC (before the PM/CIO step).
 - RULES V3.0 approved by Armin (Sheet tab RULES_V3, config/rules_v3.json): softer jumpiness adjustment, calm = sqrt(30/vol) kept between 0.5 and 1.5.
-- Paper book start (config/book_start.csv) from the real holdings at the 2026-12-04 close.
-- lab/orders.py: size formula and rule check (max 2 actions, conviction 1-3, card from today, direction must agree with the house score, 0.5- RULES V3.0 approved by Armin (Sheet tab RULES_V3, config/rules_v3.json): softer jumpiness adjustment, calm = sqrt(30/vol) kept between 0.5 and 1.5.
 - Paper book start (config/book_start.csv) from the real holdings at the 2026-12-04 close.
 - lab/orders.py: size formula and rule check (max 2 actions, conviction 1-3, card from today, direction must agree with the house score, 0.5-3 percent per trade, 15 percent max position, cash never below 0 after costs, EXIT sells all).
 - DECISIONS tab created. Claude scheduled task "Lab v3 — morning committee (PMs + CIO)" (trig_018spkuJMyBCdxqJQsMYSaF5) runs Mon-Fri 08:07 London: two separate PM subagents argue from CARDS numbers, the CIO picks at most 2 actions with conviction 1-3 (no sizes) and writes DECISIONS. Instructions copied in agents/committee_claude.md.

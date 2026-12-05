@@ -78,7 +78,9 @@ jobs:
           DAY="$(TZ=Europe/London date +%F)"
           python -m lab.run_learning --date "$DAY"
       - name: Score holdings
-        if: steps.google.outcome == 'success' && steps.cal.outputs.open == 'true'
+        # !cancelled(): a failed learning step must not cost the day's forecasts (the 08:07 window
+        # forbids filling them in later); the combiner falls back to the last stored votes
+        if: "!cancelled() && steps.google.outcome == 'success' && steps.cal.outputs.open == 'true'"
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}

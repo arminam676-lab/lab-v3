@@ -56,18 +56,26 @@ def make_orders(decisions: list[dict], cards: dict[str, dict], weights: dict[str
     # count actions in the CIO's order, but process sales first so their proceeds can fund buys
     numbered = list(enumerate(decisions, 1))
     numbered.sort(key=lambda nd: 0 if str(nd[1].get("action", "")).upper() in DOWN else 1)
+    seen: set[str] = set()
+    for n, d in sorted(numbered, key=lambda nd: nd[0]):   # first action per ticker (CIO's order) wins
+        if d["ticker"] in seen:
+            d["_dup"] = True
+        seen.add(d["ticker"])
     for n, d in numbered:
         t, action = d["ticker"], str(d["action"]).upper()
         conv = int(d.get("conviction") or 0)
         card = cards.get(t, {})
-        row = {"order_id": f"{asof_date}|{book}|{t}", "decision_date": asof_date, "book": book, "ticker": t,
+        dup = d.pop("_dup", False)
+        row = {"order_id": f"{asof_date}|{book}|{t}" + (f"|dup{n}" if dup else ""), "decision_date": asof_date, "book": book, "ticker": t,
                "action": action, "conviction": conv, "house_score": card.get("house_score"),
                "vol_20d_pct": card.get("vol_20d_pct"), "signal": None, "calm": None, "trade_pct": None,
                "trade_usd": None, "est_cost_usd": None, "status": "REJECTED", "reject_reason": "",
                "fill_date": "", "fill_price_usd": None, "units": None,
                "rules_version": rules["version"], "created_utc": created_utc}
         reason = ""
-        if n > rules["max_actions_per_day"]:
+        if dup:
+            reason = f"second action on {t} today; only the first counts"
+        elif n > rules["max_actions_per_day"]:
             reason = f"more than {rules['max_actions_per_day']} actions today"
         elif action not in UP | DOWN:
             reason = f"unknown action {action}"
@@ -104,7 +112,8 @@ def make_orders(decisions: list[dict], cards: dict[str, dict], weights: dict[str
             side = "buy" if action in UP else "sell"
             cost = round(usd * cost_pct(markets.get(t, "US"), side, rules) / 100, 2)
             if side == "buy" and usd + cost > cash_left:
-                reason = f"not enough cash (${cash_left:,.0f} left, needs ${usd + cost:,.0f})"
+                reason = (f"not enough cash ({100 * cash_left / nav:.2f}% of the book left, "
+                          f"needs {100 * (usd + cost) / nav:.2f}%)")   # % not $: the export must not reveal size
             else:
                 cash_left += -(usd + cost) if side == "buy" else (usd - cost)
                 row.update(trade_pct=round(pct if side == "buy" else -pct, 3),

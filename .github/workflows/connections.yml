@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   check:
+    if: github.ref == 'refs/heads/main'   # only main may get a Sheet login
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

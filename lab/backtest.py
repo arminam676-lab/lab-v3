@@ -13,6 +13,9 @@ dataset) and ENGINE_TRACK (kind engine_backtest).
 Caution, written into every track row: these are our own 28 holdings, chosen with hindsight
 (we own them partly because many did well), over about 1 year of test days. This is a
 starting record, not proof. The learning step counts back-test days at half weight.
+Also in-sample: the fundamental signal weights (config/fundamental_weights.json) were fitted on
+published library returns for 2006-2025, which overlaps these test days, so the fundamental and
+house back-test records are slightly flattered. Live records do not have this problem.
 
 Run (GitHub, manual): python -m lab.backtest [--every 5]
 """
@@ -88,7 +91,9 @@ def run(history, holdings, macro, edgar, every: int, now: str, log=print) -> tup
                          source="backtest")
     for t in track:
         t["note"] = ("back-test on our own 28 holdings (picked with hindsight), every few days, "
-                     "overlapping windows: a starting record, not proof")
+                     "overlapping windows: a starting record, not proof"
+                     + ("; fundamental weights fitted on 2006-2025 library data (overlaps these days)"
+                        if t["who"] in ("fundamental", "house") else ""))
     return all_rows, outs, track
 
 

@@ -64,7 +64,7 @@ def test_run_reads_the_sheet_tabs(monkeypatch):
     head = ["row_id", "asof_date", "ticker", "engine", "status", "raw_score", "prob_beat_spy_20d"]
     bt = [head] + [[f"{r['asof_date']}|{r['ticker']}", r["asof_date"], r["ticker"], "quant", "OK", r["raw_score"], ""]
                    for r in rows]
-    oc = [OUTCOME_COLUMNS] + [[f"{o['date']}|{o['ticker']}|{o['horizon_days']}|v2", o["date"], o["ticker"],
+    oc = [OUTCOME_COLUMNS] + [[f"{o['date']}|{o['ticker']}|{o['horizon_days']}|v3", o["date"], o["ticker"],
                                o["horizon_days"], "", "", "", "", o["excess_return_pct"], "T"] for o in outs]
     monkeypatch.setattr(run_learning, "backtest_house", lambda *a: [])
     monkeypatch.setattr("lab.universe.load_holdings", lambda: [])
@@ -72,3 +72,11 @@ def test_run_reads_the_sheet_tabs(monkeypatch):
             "BACKTEST_SCORES": bt, "OUTCOMES": oc}
     out = report_card.run("2026-12-05", FakeClient(tabs), "T")
     assert cell(out)["verdict"] == "helping" and cell(out, src="live")["n_periods"] == 0
+
+
+def test_registered_tries_raise_the_bar_even_when_only_one_cell_has_results():
+    rows, outs = make(skill=0.3, seed=2)
+    few = cell(report({"backtest": rows}, outs, "d", "T"))
+    many = cell(report({"backtest": rows}, outs, "d", "T", extra_trials=200))
+    assert many["n_trials"] > few["n_trials"]
+    assert many["prob_real_pct"] < few["prob_real_pct"]

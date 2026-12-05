@@ -15,7 +15,8 @@ from datetime import date, timedelta
 import pandas as pd
 
 SHEET_ID = "1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4"
-RANGE = "HISTORY!A1:FZ3000"
+RANGE = "HISTORY!A1:ZZ"   # 702 columns (~117 holdings of 6), every row
+RANGE_COLS = 26 * 27      # A..ZZ
 _EPOCH = date(1899, 12, 30)  # spreadsheet day 0
 
 
@@ -42,6 +43,8 @@ def parse_history(values: list[list]) -> dict[str, pd.DataFrame]:
     if len(values) < 3:
         return {}
     width = max(len(r) for r in values)
+    if width >= RANGE_COLS:   # the read may have cut off blocks on the right: fail, never drop holdings
+        raise RuntimeError(f"HISTORY fills all {RANGE_COLS} columns of {RANGE}; widen RANGE")
     grid = [list(r) + [""] * (width - len(r)) for r in values]
     names, fields = grid[0], grid[1]
     starts = [i for i, v in enumerate(names) if str(v).strip()]

@@ -56,3 +56,48 @@ def test_empty_scores_are_written_as_blank():
     r[0].update(status="NO_DATA", raw_score=None, prob_beat_spy_20d=None)
     write_scores(r, s)
     assert s.grid[2][COLUMNS.index("prob_beat_spy_20d")] == ""
+
+
+class AppendSheet:
+    """A generic tab with a server-side append, like the real Sheets API."""
+
+    def __init__(self, cols):
+        self.rows = [list(cols)]
+        self.appended = []
+
+    def get(self, a1):
+        if a1.endswith("1:B1") or a1.endswith("A1:B1"):
+            return [self.rows[0]]
+        if "!A2:A" in a1:
+            return [[r[0]] for r in self.rows[1:]]
+        return [list(r) for r in self.rows[1:]]
+
+    def put_many(self, updates):
+        raise AssertionError("new rows must go through append")
+
+    def append(self, a1, values):
+        self.appended.append(values)
+        self.rows.extend(list(v) for v in values)
+
+
+def test_generic_rows_are_appended_server_side_and_collisions_are_caught():
+    from lab.sheet_writer import write_rows
+    s = AppendSheet(["id", "v"])
+    assert write_rows("X", ["id", "v"], [{"id": "a", "v": 1}], "id", s) == {"updated": 0, "added": 1}
+    assert s.appended == [[["a", 1]]]
+
+    class Racing(AppendSheet):       # another job appends the same ID between our read and our write
+        def append(self, a1, values):
+            self.rows.append(["b", 9])
+            super().append(a1, values)
+    r = Racing(["id", "v"])
+    with pytest.raises(RuntimeError, match="read-back"):
+        write_rows("X", ["id", "v"], [{"id": "b", "v": 2}], "id", r)
+
+
+def test_duplicate_ids_in_one_write_are_refused():
+    from lab.sheet_writer import write_rows
+    s = AppendSheet(["id", "v"])
+    with pytest.raises(RuntimeError, match="duplicate"):
+        write_rows("X", ["id", "v"], [{"id": "a", "v": 1}, {"id": "a", "v": 2}], "id", s)
+    assert s.rows == [["id", "v"]]

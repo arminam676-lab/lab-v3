@@ -18,6 +18,11 @@ in the same units within a row - ratios do not care which currency):
 
 "announced" matters most: the engine only uses a year's accounts from the day after they were
 public, so it never peeks at the future. Rows failing the checks are skipped and reported.
+
+Known limit: a normal Bloomberg export gives the LATEST (possibly restated) figures for each year,
+not the figures as first announced, unlike the SEC EDGAR path, which keeps the first-filed value.
+A later restatement can therefore leak into older scores of London-only companies. Where the
+terminal offers as-reported fields (e.g. with the "AS_REPORTED" override), export those instead.
 """
 from __future__ import annotations
 

@@ -107,3 +107,21 @@ def test_you_trades_from_etoro_snapshots():
     assert "2026-12-07|YOU|LLY" not in o and all(x["status"] == "FILLED" for x in o.values())
     p = snapshot_prices(snaps, pd.Timestamp("2026-12-09"))
     assert p["PFE"] == 30 and p["COPY_SLEEVE"] == 14800       # 9 Dec has no marker, so 8 Dec counts
+
+
+def test_start_value_is_frozen_even_if_history_is_split_adjusted():
+    """GOOGLEFINANCE back-adjusts old closes after a split; the 4 Dec start value must not move."""
+    start = load_start()
+    frozen = sum(v["units"] * v["start_price"] for v in start.values())
+    tabs = {"V3_ORDERS": [ORDER_COLUMNS]}
+    h = history()
+    _, navs = run_books.do_fills_nav("2026-12-09", FakeClient(tabs), h, "T", corp=[])
+    hold = next(x for x in navs if x["book"] == "HOLD")
+    want = round(100 * (hold["nav_usd"] / frozen - 1), 3)
+    assert abs(hold["return_since_start_pct"] - want) < 0.002
+    h2 = history()
+    h2["LLY"].loc[:, ["open", "high", "low", "close"]] /= 4          # a 4-for-1 split, back-adjusted
+    split = [{"date": "2026-12-08", "ticker": "LLY", "kind": "SPLIT", "factor": "4", "amount_usd": ""}]
+    _, navs2 = run_books.do_fills_nav("2026-12-09", FakeClient(tabs), h2, "T", corp=split)
+    hold2 = next(x for x in navs2 if x["book"] == "HOLD")
+    assert abs(hold2["return_since_start_pct"] - hold["return_since_start_pct"]) < 0.01

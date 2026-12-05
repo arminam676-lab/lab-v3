@@ -94,11 +94,11 @@ def do_fills_nav(day: str, client, history, now: str, corp: list[dict] | None = 
     positions = {b: book_state(b, start, orders, corp, upto_s)[0] for b in BOOKS}
     filled = apply_fills(orders, history, holdings, positions) + you
     navs, hold_nav = [], None
+    # frozen 4 Dec value (units x start price): re-pricing it from HISTORY would move it after a split
+    start_nav = sum(v["units"] * v["start_price"] for v in start.values())
     for book in BOOKS:
         units, cash = book_state(book, start, orders, corp, upto_s)
         nav, weights, stale, price_date = value_book(units, cash, start, history, holdings, upto, snap)
-        start_nav, _, _, _ = value_book(*book_state("HOLD", start, []), start, history, holdings,
-                                        pd.Timestamp("2026-12-04"))
         if book == "HOLD":
             hold_nav = nav
         navs.append({

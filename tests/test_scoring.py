@@ -77,7 +77,7 @@ def test_outcomes_start_at_the_next_open():
     hold = HOLD + [{"ticker": "L", "price_ticker": "A", "currency": "USD", "market": "LSE"}]
     o = {(x["ticker"], x["horizon_days"]): x for x in outcomes(h, hold, {"2026-11-02": "2026-10-30"}, set(), "T")}
     a = o[("A", 20)]
-    assert a["from_date"] == "2026-11-02" and a["outcome_id"].endswith("|v2")
+    assert a["from_date"] == "2026-11-02" and a["outcome_id"].endswith("|v3")
     p0 = h["A"].loc["2026-11-02", "open"]
     to = h["A"].index[h["A"].index.get_loc(pd.Timestamp("2026-11-02")) + 19]
     assert a["to_date"] == to.strftime("%Y-%m-%d")
@@ -85,9 +85,46 @@ def test_outcomes_start_at_the_next_open():
     assert o[("L", 20)]["from_date"] == "2026-11-03"     # London fills at the next day's open
 
 
+def test_london_benchmark_starts_when_the_stock_does():
+    h = hist()
+    for t in h:
+        h[t]["open"] = h[t]["close"].shift(1) * 1.01
+    hold = HOLD + [{"ticker": "L", "price_ticker": "A", "currency": "USD", "market": "LSE"}]
+    o = {(x["ticker"], x["horizon_days"]): x for x in outcomes(h, hold, {"2026-11-02": "2026-10-30"}, set(), "T")}
+    spy = h["SPY"]
+    end = spy.index[spy.index.get_loc(pd.Timestamp("2026-11-02")) + 19]
+    us = round(100 * (spy.loc[end, "close"] / spy.loc["2026-11-02", "open"] - 1), 3)
+    uk = round(100 * (spy.loc[end, "close"] / spy.loc["2026-11-02", "close"] - 1), 3)
+    assert o[("A", 20)]["spy_return_pct"] == us           # US: SPY from its open on the fill day
+    assert o[("L", 20)]["spy_return_pct"] == uk           # London fills 3 Nov: SPY from its 2 Nov close
+    assert o[("L", 20)]["to_date"] == o[("A", 20)]["to_date"]
+
+
+def test_lagging_stock_prices_are_retried_not_stored_short():
+    h = hist()
+    h["A"] = h["A"].loc[:"2026-11-20"]                   # A's rows stop before the 20-day end (1 Dec)
+    o = outcomes(h, HOLD, {"2026-11-02": "2026-10-30"}, set(), "T")
+    assert ("A", 20) not in {(x["ticker"], x["horizon_days"]) for x in o}
+    assert ("A", 5) in {(x["ticker"], x["horizon_days"]) for x in o}
+    assert ("B", 20) in {(x["ticker"], x["horizon_days"]) for x in o}
+
+
+def test_london_holiday_at_the_end_is_accepted():
+    idx = pd.bdate_range("2026-10-01", "2026-12-31")
+    h = hist()
+    l_idx = idx[idx != pd.Timestamp("2026-12-25")]       # London closed (as is New York, in reality)
+    h["LX"] = pd.DataFrame({"close": np.linspace(100, 120, len(l_idx))}, l_idx)
+    hold = [{"ticker": "LX", "price_ticker": "LX", "currency": "USD", "market": "LSE"}]
+    from lab.scoring import _end_is_current
+    assert _end_is_current(h, hold[0], pd.Timestamp("2026-12-25"), "2026-12-24")
+    gap = h["LX"].drop(pd.Timestamp("2026-12-23"))
+    h["LX"] = gap
+    assert not _end_is_current(h, hold[0], pd.Timestamp("2026-12-23"), "2026-12-22")
+
+
 def test_old_method_outcomes_are_ignored():
     from lab.scoring import current_outcomes
-    rows = [{"outcome_id": "2026-11-02|A|20"}, {"outcome_id": "2026-11-02|A|20|v2"}]
+    rows = [{"outcome_id": "2026-11-02|A|20|v2"}, {"outcome_id": "2026-11-02|A|20|v3"}]
     assert current_outcomes(rows) == rows[1:]
 
 

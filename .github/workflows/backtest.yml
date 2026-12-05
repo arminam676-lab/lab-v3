@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   backtest:
+    if: github.ref == 'refs/heads/main'   # only main may get a Sheet login
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -44,4 +45,7 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-        run: python -m lab.backtest --every "${{ inputs.every }}"
+          EVERY: ${{ inputs.every }}
+        run: |
+          if ! [[ "$EVERY" =~ ^[1-9][0-9]{0,2}$ ]]; then echo "every must be a whole number"; exit 1; fi
+          python -m lab.backtest --every "$EVERY"

@@ -68,3 +68,10 @@ def test_a_crashing_engine_becomes_error_rows_not_a_crash(tmp_path, monkeypatch)
     rows = list(csv.DictReader(open(rd.run(DAY, out_dir=tmp_path))))
     quant = [r for r in rows if r["engine"] == "quant"]
     assert len(quant) == 28 and all(r["status"] == "ERROR" and r["prob_beat_spy_20d"] == "" for r in quant)
+
+
+def test_history_that_fills_the_whole_read_range_fails_loudly():
+    import pytest
+    from lab.data.history import RANGE_COLS, parse_history
+    with pytest.raises(RuntimeError, match="widen"):
+        parse_history([["X"] + [""] * (RANGE_COLS - 1), ["Date", "Close"], [46000, 1.0]])

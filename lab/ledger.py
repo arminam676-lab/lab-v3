@@ -289,7 +289,8 @@ def trend_orders(day: str, start: dict[str, dict], units: dict[str, float], cash
         rate = cost_pct(market, "buy", rules) / 100
         usd = min(r["trade_usd"], max(0.0, cash_left) / (1 + rate))
         if usd < rules["size"]["min_trade_pct"] / 100 * nav:
-            r.update(status="REJECTED", reject_reason=f"not enough cash (${cash_left:,.0f} left)", trade_usd=None)
+            r.update(status="REJECTED", trade_usd=None,
+                     reject_reason=f"not enough cash ({100 * max(0.0, cash_left) / nav:.2f}% of the book left)")
             continue
         usd = round(usd, 2)
         cost = round(usd * rate, 2)
