@@ -18,7 +18,7 @@ from lab.ledger import load_start
 
 BASE = 100_000.0
 TABS = ["ENGINE_SCORES", "BACKTEST_SCORES", "CARDS", "NEWS_FORMS", "DECISIONS", "V3_ORDERS", "V3_NAV",
-        "OUTCOMES", "ENGINE_TRACK", "COMBINER_WEIGHTS", "CALIBRATION", "CORP_ACTIONS", "RUN_LOG_V3"]
+        "OUTCOMES", "ENGINE_TRACK", "COMBINER_WEIGHTS", "CALIBRATION", "ENGINE_REPORT", "CORP_ACTIONS", "RUN_LOG_V3"]
 NEVER = {"ETORO_SNAPSHOT"}
 MONEY = {"V3_ORDERS": ["trade_usd", "est_cost_usd", "units"],
          "V3_NAV": ["nav_usd", "cash_usd", "vs_hold_usd"]}

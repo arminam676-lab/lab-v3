@@ -203,6 +203,29 @@ and no future tuning (quant settings, nightly changes) may either. Armin reviews
 | usable | YES only if it beat the coin flip over at least 12 independent test periods; `NO: only k of 12 test periods so far` when it beat the coin flip on too little evidence; NO otherwise |
 | created_utc | |
 
+### ENGINE_REPORT (code, Saturdays 08:30 UTC) — the weekly report card: helping or luck?
+One row per engine (and the house score), per source (backtest / live), per horizon (5 / 20 days).
+Judging only: nothing here changes votes or the calibration. Live rows include the locked holdout.
+
+| Column | Meaning |
+|---|---|
+| report_id | `date\|who\|source\|horizon` |
+| date | the Saturday of the report |
+| who | quant, fundamental, macro, news, house |
+| source | backtest (past days, re-scored) or live (real daily scores) |
+| horizon_days | 5 or 20 |
+| n_periods | separate 5- or 20-day periods with results (overlapping days count once) |
+| n_days | scoring days behind them |
+| avg_ic | average rank correlation of scores with what happened (+1 perfect, 0 no link, −1 backwards), one value per period |
+| ic_tstat | how far above zero the average is, in standard errors (about 2+ is notable) |
+| pct_periods_positive | share of periods where it ranked stocks the right way |
+| top_minus_bottom_pct | how much its top third of stocks beat its bottom third, % excess vs the S&P 500 |
+| prob_real_pct | deflated Sharpe ratio: % chance the result is real after allowing for n_trials comparisons, a short sample and odd shapes |
+| n_trials | how many engine/horizon/source results were compared this week (plus any extra tries logged) |
+| verdict | helping (≥95% real, 6+ periods), hurting (≥95% sure it ranks backwards), or no evidence yet |
+| note | plain-words reason for the verdict |
+| created_utc | when written |
+
 ### RUN_LOG_V3 (code, every job)
 | Column | Meaning |
 |---|---|

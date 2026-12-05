@@ -27,6 +27,12 @@ All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`). The com
   20-day periods, not overlapping days; a placebo run on shuffled answers must score about 0.50;
   live results in the locked holdout (`config/holdout.json`) are for judging, never tuning.
 
+## Weekly report card
+
+Every Saturday (`lab/report_card.py`, tab ENGINE_REPORT) each engine gets a plain verdict per
+horizon: **helping**, **no evidence yet** or **hurting**, after allowing for luck and for how many
+things were compared (deflated Sharpe ratio). It only judges; it never changes the votes.
+
 ## Run it
 
 ```

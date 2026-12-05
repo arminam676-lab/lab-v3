@@ -1,0 +1,34 @@
+name: weekly-report
+
+# Saturdays 08:30 UTC: the engine report card (lab/report_card.py) -> ENGINE_REPORT tab,
+# ready for the Saturday weekly review. Judging only: it changes no votes and no calibration.
+on:
+  schedule:
+    - cron: "30 8 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/823391588609/locations/global/workloadIdentityPools/github/providers/lab-v3
+          service_account: lab-v3-engine@lab-v3-22303.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+      - run: python -m lab.report_card --date "$(date -u +%Y-%m-%d)"
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
