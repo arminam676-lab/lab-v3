@@ -1,8 +1,10 @@
 name: daily-engines
 
-# The daily schedule is OFF until every engine works (step 9 switches it on).
-# For now: on every push, run the tests, then score today's holdings and print the table.
+# Runs every weekday morning (06:15 UTC = 06:15 London in winter, 07:15 in summer) using the
+# previous session's closes, and on every push (tests + a scoring run).
 on:
+  schedule:
+    - cron: "15 6 * * 1-5"
   push:
     branches: [main]
   workflow_dispatch:
