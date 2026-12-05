@@ -1,0 +1,37 @@
+name: export-dataset
+
+# Manual: export the Sheet as an anonymised dataset (money per $100,000; no eToro snapshot,
+# no run links, no Bloomberg). Download it from the run's "lab-v3-dataset" artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/823391588609/locations/global/workloadIdentityPools/github/providers/lab-v3
+          service_account: lab-v3-engine@lab-v3-22303.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+      - run: python -m lab.export_dataset --out dataset
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-v3-dataset
+          path: dataset/
+          retention-days: 30

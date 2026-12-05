@@ -1,0 +1,219 @@
+# Lab v3 — data dictionary
+
+Every tab the lab writes in the Google Sheet (ID `1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4`).
+Dates are London trading days, text `YYYY-MM-DD`. Times are UTC. Money is US dollars unless a column says otherwise.
+Each row has a unique id in column A; code updates a row in place by that id and never leaves blank rows.
+
+"Point in time" means a row only uses information that was public before its date. This is what makes the
+dataset honest: nothing in a row could have been known only later.
+
+## Inputs
+
+### HISTORY (written by Google Sheets formulas)
+Daily prices, about 2 years, blocks of columns side by side: row 1 holds the Google ticker (e.g. `LON:BP`),
+then date, open, high, low, close, volume. London prices are in pence; `CURRENCY:GBPUSD` converts them.
+
+### NEWS_FORMS (written by the ChatGPT news reader, about 05:30)
+One row per news story. Fixed answers only; the agent never writes a number used in maths.
+
+| Column | Meaning |
+|---|---|
+| form_id | `NF-YYYYMMDD-TICKER-n` |
+| published_utc | when the story came out |
+| ticker | one of our holdings |
+| headline | max 120 characters |
+| source_url | link |
+| event_type | EARNINGS, GUIDANCE, ANALYST, M&A, PRODUCT, REGULATORY, LEGAL, MANAGEMENT, MACRO, OTHER |
+| direction | GOOD, BAD, NEUTRAL |
+| magnitude | 1 small, 2 medium, 3 large |
+| novelty | NEW or REPEAT |
+| already_priced | YES, PARTLY, NO |
+| confidence | HIGH, MEDIUM, LOW |
+| one_line_why | max 20 words |
+| agent_run_id | `NEWS-YYYYMMDD-HHMM` |
+| filled_utc | when the row was written |
+
+### ETORO_SNAPSHOT (written by the Claude brief, about 09:53) — PRIVATE, never exported raw
+Armin's real eToro holdings, read-only, once a day.
+
+| Column | Meaning |
+|---|---|
+| snapshot_id | `date\|symbol` |
+| date | London date of the snapshot |
+| symbol | eToro symbol; also COPY_SLEEVE (the copied trader), CASH, and `_COMPLETE` (written last, only if every holding was read) |
+| units | units held |
+| value_usd | value in dollars |
+| current_rate | price eToro showed |
+| etoro_asof_utc | eToro's timestamp |
+| created_utc | when the row was written |
+
+### CORP_ACTIONS (code, daily job) — splits and dividends after 4 Dec 2026
+| Column | Meaning |
+|---|---|
+| event_id | `ticker\|kind\|date` |
+| ticker, kind | SPLIT or DIVIDEND |
+| date | ex-date (from that day the buyer no longer gets the dividend) |
+| amount_local | dividend per share as Alpha Vantage gave it |
+| factor | split factor (2 = one share became two) |
+| amount_usd | dividend per share in dollars; London amounts checked as pence or pounds by a yield test; blank if unclear |
+| note | how the amount was read |
+| created_utc | |
+
+### data/bloomberg/*.csv (files in the GitHub repo, not the Sheet)
+Annual accounts for London-only companies, exported by hand from Bloomberg. Layout and checks:
+see the top of `lab/data/bloomberg.py`. Licensed data: stays private, never exported or sold.
+
+## What the engines and code produce
+
+### ENGINE_SCORES (code, 06:15) — one row per engine per stock per day
+| Column | Meaning |
+|---|---|
+| row_id | `date\|engine\|ticker` |
+| asof_date | the day the score is for (uses data up to the day before) |
+| ticker | holding |
+| engine | quant, fundamental, macro, news |
+| engine_version | code version that made it |
+| status | OK (has a checked probability), RAW (a score, no probability), NO_DATA, NOT_BUILT, ERROR |
+| raw_score | the engine's own score (required for OK and RAW) |
+| prob_beat_spy_20d | chance (0–1) of beating the S&P 500 over 20 trading days; only when status is OK |
+| horizon_days | 20 |
+| reason | plain-English reason, including what data was missing |
+| data_cutoff | newest data date the engine used |
+| run_id, created_utc | which run wrote it, and when |
+
+### BACKTEST_SCORES (code, manual back-test) — same columns as ENGINE_SCORES, for past days
+Scores the engines would have given on past days, using only data public before each day.
+
+### CARDS (code, 06:15) — one row per stock per day: what the AI committee reads
+| Column | Meaning |
+|---|---|
+| card_id | `date\|ticker` |
+| asof_date, ticker | |
+| house_score | 0–100: the stock's rank among our holdings, all engines combined by their votes |
+| engines_with_score | how many engines had something to say |
+| engines_above_middle | how many engines rank it in the top half |
+| disagreement | spread (standard deviation) of the engines' ranks; 0 = they agree, above 30 = they disagree a lot |
+| strongest_engine, strongest_reason | the engine furthest from the middle, and why |
+| quant_prob_beat_spy_20d | the quant engine's probability |
+| quant_rank, fundamental_rank, macro_rank, news_rank | each engine's rank 0–100 |
+| vol_20d_pct | how jumpy the price was over 20 days, yearly % |
+| risk_level | low, medium, high from vol_20d_pct |
+| weights | the engine votes used |
+| combiner_version, run_id, created_utc | |
+| house_prob_beat_spy_20d | house score turned into a % chance of beating the S&P 500 over 20 days; blank until CALIBRATION says usable YES |
+
+### DECISIONS (Claude committee, 08:07)
+| Column | Meaning |
+|---|---|
+| decision_id | `date\|role\|ticker` |
+| decision_date | |
+| role | PM_A (opportunities), PM_B (risks), CIO (decides) |
+| ticker | or HOLD |
+| stance | UP, DOWN, NONE |
+| action | CIO only: BUY, ADD, TRIM, EXIT, HOLD |
+| conviction | CIO only: 1–3 |
+| cited_numbers | the card numbers the view rests on |
+| reason | ≤ 25 words |
+| agent_run_id, created_utc | |
+
+### V3_ORDERS (code, 08:40 UTC orders job; fills in the 06:15 job)
+| Column | Meaning |
+|---|---|
+| order_id | `date\|book\|ticker` |
+| decision_date | |
+| book | COMMITTEE, ENGINES_ONLY, TREND_200D, YOU |
+| ticker, action, conviction | |
+| house_score, vol_20d_pct | copied from the card |
+| signal | how far the house score is from 50, 0–1 |
+| calm | jumpiness adjustment, 0.5–1.5 |
+| trade_pct | size as % of the book |
+| trade_usd | dollars (minus = sell) |
+| est_cost_usd | estimated trading cost |
+| status | PENDING_FILL, FILLED, REJECTED |
+| reject_reason | why a rule stopped it; for TREND_200D it records the rule check (`rule: close vs 200-day average`) |
+| fill_date, fill_price_usd | next market open after the decision |
+| units | units bought (+) or sold (−) |
+| rules_version, created_utc | |
+
+YOU orders are not decided by the lab: code writes one whenever Armin's real eToro units change between snapshots
+(splits are not counted as trades).
+
+### V3_NAV (code, 06:15) — each book's value every day
+| Column | Meaning |
+|---|---|
+| nav_id | `date\|book` |
+| date | valued at the close of the day before |
+| book | HOLD (do nothing), ENGINES_ONLY (maths, no AI), COMMITTEE (AI), YOU (real trades), TREND_200D (simple rule), SPY_BENCHMARK (S&P 500, dividends reinvested) |
+| nav_usd, cash_usd | |
+| vs_hold_usd | ahead (+) or behind (−) doing nothing |
+| return_since_start_pct | since the 4 Dec 2026 close |
+| positions | how many holdings |
+| priced_at_start_price | holdings with no daily price (valued at the snapshot or 4 Dec price) |
+| price_date | newest price used |
+| note, run_id, created_utc | |
+
+### OUTCOMES (code, learning step) — what really happened
+| Column | Meaning |
+|---|---|
+| outcome_id | `date\|ticker\|horizon` |
+| date | the scoring day |
+| ticker, horizon_days | 5 or 20 |
+| from_date, to_date | the price window |
+| stock_return_pct, spy_return_pct | |
+| excess_return_pct | stock minus S&P 500 |
+| created_utc | |
+
+### ENGINE_TRACK (code, learning step) — who has been right
+| Column | Meaning |
+|---|---|
+| track_id | `date\|who\|horizon\|source` |
+| date | |
+| who | quant, fundamental, macro, news, house, PM_A, PM_B, CIO |
+| kind | engine_live, engine_backtest, decision |
+| horizon_days | 5 or 20 |
+| n_days, n_forecasts | how much evidence |
+| avg_rank_corr | +1 = ranked stocks perfectly, 0 = no link, −1 = backwards |
+| hit_rate_pct | decisions: % where the call's direction was right vs the S&P 500 |
+| brier | probability error (lower is better; always saying 50% scores 0.25) |
+| avg_excess_up_pct, avg_excess_down_pct | average excess return after UP and DOWN calls |
+| note, created_utc | |
+
+### COMBINER_WEIGHTS (code, Mondays) — engine votes
+| Column | Meaning |
+|---|---|
+| weights_id, date | the day the votes were set |
+| quant, fundamental, macro, news | votes, sum to 1 |
+| evidence_share | how much the votes follow evidence vs equal votes (grows with days of results) |
+| rule | the formula used |
+| created_utc | |
+
+### CALIBRATION (code, learning step)
+| Column | Meaning |
+|---|---|
+| calibration_id, date | the day it was fitted |
+| intercept, slope | chance = 1 / (1 + e^−(intercept + slope × (house − 50)/50)) |
+| n_fit, n_test | older 70% of days fit it; newest 30% test it |
+| brier_test | its error on the test days |
+| brier_test_coinflip | error of always saying 50% on the same days |
+| usable | YES only if it beat the coin flip |
+| created_utc | |
+
+### RUN_LOG_V3 (code, every job)
+| Column | Meaning |
+|---|---|
+| log_id | `date\|step` |
+| date, step | daily or orders |
+| status | OK or FAILED |
+| detail | e.g. MARKET_CLOSED (US and/or London holiday) |
+| github_run_url | link to the run (dropped from exports) |
+| created_utc | |
+
+## The exported dataset
+
+`python -m lab.export_dataset` (or the manual GitHub job "export-dataset") writes `dataset/` with one CSV per
+tab above, plus `README.md`. Before export:
+- every money amount and unit count is divided by the 4 Dec 2026 starting value and multiplied by 100,000, so
+  books read "per $100,000" and the real account size is hidden; prices and percentages are unchanged;
+- ETORO_SNAPSHOT is not exported (YOU trades appear only as scaled V3_ORDERS and V3_NAV rows);
+- github_run_url, etoro_asof_utc and agent run ids are dropped;
+- Bloomberg files are never exported (licence).
