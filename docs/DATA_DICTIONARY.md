@@ -257,6 +257,41 @@ Judging only: nothing here changes votes or the calibration. Live rows include t
 | note | plain-words reason for the verdict |
 | created_utc | when written |
 
+### HUMAN_CALLS (Claude task "copy my morning calls", Mon–Fri 08:01 London) — Armin's own calls
+Armin taps UP/DOWN per holding in Notion "My morning calls" before 08:00, without looking at the lab.
+The task copies them here and clears Notion. Never read by the committee. Not in the dataset export.
+
+| Column | Meaning |
+|---|---|
+| call_id | `date\|ticker` |
+| date | the London date of the call |
+| ticker | as in config/holdings.csv |
+| call | UP (price higher in 20 trading days) or DOWN |
+| confidence | 1, 2 or 3 (blank = not given) |
+| reason | Armin's optional one line |
+| notion_edited_utc | Notion's last-edited time of the row: proves the call was made before 08:00 |
+| status | ON_TIME (today, before 08:00 London), LATE (anything else: kept, never judged), MARKET_CLOSED |
+| horizon_days | 20 (also judged at 5) |
+| created_utc | when copied |
+
+### HUMAN_REPORT (code, Saturdays after ENGINE_REPORT) — your calls vs the engines
+Judging only. A call is right when the stock's own price moved its way (OUTCOMES stock_return_pct,
+from the next open). The engines' call = house score top half UP / bottom half DOWN that day, on the
+same stocks and days Armin called. Evidence counted in separate 5- or 20-day periods; verdict needs 6+.
+
+| Column | Meaning |
+|---|---|
+| report_id | `date\|group\|horizon` |
+| group | you · engines_same_calls · agree (you and engines same call) · disagree · you_sure_1/2/3 |
+| n_calls / n_periods | judged calls / separate periods they cover |
+| hit_rate_pct | % right (for disagree: % where you were right) |
+| compare_hit_rate_pct, compare_label | the comparison: "always UP" on the same calls (for disagree: % the engines were right) |
+| edge_pct | hit_rate_pct − compare_hit_rate_pct |
+| up_minus_down_pct | average return of UP picks minus DOWN picks, per period (cancels the market's move) |
+| prob_real_pct | one-sided t-test over periods: % sure the edge is above 0 |
+| verdict | beats the comparison (≥95%, 6+ periods) · worse than the comparison · no evidence yet |
+| note, date, horizon_days, created_utc | as usual |
+
 ### RUN_LOG_V3 (code, every job)
 | Column | Meaning |
 |---|---|
