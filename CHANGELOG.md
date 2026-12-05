@@ -22,3 +22,4 @@
 - lab/orders.py: size formula and rule check (max 2 actions, conviction 1-3, card from today, direction must agree with the house score, 0.5- RULES V3.0 approved by Armin (Sheet tab RULES_V3, config/rules_v3.json): softer jumpiness adjustment, calm = sqrt(30/vol) kept between 0.5 and 1.5.
 - Paper book start (config/book_start.csv) from the real holdings at the 2026-12-04 close.
 - lab/orders.py: size formula and rule check (max 2 actions, conviction 1-3, card from today, direction must agree with the house score, 0.5-3 percent per trade, 15 percent max position, cash never below 0 after costs, EXIT sells all).
+- DECISIONS tab created. Claude scheduled task "Lab v3 — morning committee (PMs + CIO)" (trig_018spkuJMyBCdxqJQsMYSaF5) runs Mon-Fri 08:07 London: two separate PM subagents argue from CARDS numbers, the CIO picks at most 2 actions with conviction 1-3 (no sizes) and writes DECISIONS. Instructions copied in agents/committee_claude.md.
