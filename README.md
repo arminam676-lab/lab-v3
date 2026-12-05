@@ -44,4 +44,6 @@ python -m lab.run_daily --date 2026-12-04
 
 Research integrity, including the experiment register and the original-forecast publishing rules, is described in [docs/RESEARCH_INTEGRITY.md](docs/RESEARCH_INTEGRITY.md).
 
+Operational checks and missing-run diagnosis: [monitoring](docs/MONITORING.md).
+
 Changes are logged in `CHANGELOG.md`.
