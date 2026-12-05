@@ -24,10 +24,18 @@ from lab.scoring import (CALIBRATION_COLUMNS, OUTCOME_COLUMNS, TRACK_COLUMNS, WE
 from lab.universe import load_holdings
 
 
-def house_rows(cards: list[dict]) -> list[dict]:
-    return [{"asof_date": str(c["asof_date"]), "engine": "house", "ticker": c["ticker"],
-             "status": "RAW" if c.get("house_score") not in ("", None) else "NO_DATA",
-             "raw_score": c.get("house_score"), "prob_beat_spy_20d": None, "run_id": c.get("run_id")} for c in cards]
+def house_rows(cards: list[dict], core: bool = False) -> list[dict]:
+    """House rows from cards. core=True gives the score the calibration is fitted on: the plain
+    average of the quant, fundamental and macro ranks (the same recipe as the back-test house),
+    so the % learned on back-test days is applied to the same kind of score live."""
+    from lab.combiner import core_score
+    out = []
+    for c in cards:
+        v = core_score(c) if core else c.get("house_score")
+        out.append({"asof_date": str(c["asof_date"]), "engine": "house", "ticker": c["ticker"],
+                    "status": "RAW" if v not in ("", None) else "NO_DATA",
+                    "raw_score": v, "prob_beat_spy_20d": None, "run_id": c.get("run_id")})
+    return out
 
 
 def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[dict]:
@@ -65,8 +73,8 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
         before = spy_days[spy_days < pd.Timestamp(d)]
         if len(before):
             score_dates[d] = before[-1].strftime("%Y-%m-%d")
-    new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]) for o in stored}, now)
-    all_out = stored + new
+    new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]): o for o in stored}, now)
+    all_out = list({str(o["outcome_id"]): o for o in stored + new}.values())   # revised rows replace old
     live = current_scores(scores, house_rows(cards))
     track = engine_track(live, all_out, day, now) + decision_track(decisions, all_out, day, now)
     for row in track:
@@ -79,7 +87,8 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
     tune_live = engine_track(safe_live, safe_out, day, now)
     tune_bt = engine_track(safe_bt, safe_out, day, now, source="backtest")
     result = {"outcomes": new, "track": track, "weights": None,
-              "calibration": calibrate([r for r in safe_live + safe_bt if r["engine"] == "house"], safe_out, day, now)}
+              "calibration": calibrate([r for r in tuning_rows(current_scores(scores, house_rows(cards, core=True)))
+                                        + safe_bt if r["engine"] == "house"], safe_out, day, now)}
     if result["calibration"]:
         result["calibration"]["calibration_id"] += POLICY_SUFFIX
     if reweight or pd.Timestamp(day).dayofweek == 0 or not current_learning(

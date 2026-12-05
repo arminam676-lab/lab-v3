@@ -88,7 +88,8 @@ def do_fills_nav(day: str, client, history, now: str, corp: list[dict] | None = 
     snapshots = [s for s in read_tab(client, "ETORO_SNAPSHOT") if pd.Timestamp(str(s["date"])) <= upto]
     snap = snapshot_prices(snapshots, upto)
     orders = [o for o in _orders(client) if o["book"] != "YOU"]
-    you = you_orders_from_snapshots(snapshots, start, now, corp)
+    closed = read_tab(client, "ETORO_TRADES")
+    you = you_orders_from_snapshots(snapshots, start, now, corp, closed)
     orders += you
     upto_s = upto.strftime("%Y-%m-%d")
     positions = {b: book_state(b, start, orders, corp, upto_s)[0] for b in BOOKS}
@@ -131,6 +132,13 @@ def do_fills_nav(day: str, client, history, now: str, corp: list[dict] | None = 
                          "run_id": f"BOOKS-{now}", "created_utc": now})
     for n in navs:
         n["vs_hold_usd"] = round(n["nav_usd"] - hold_nav, 2)
+    from lab.ledger import RECON_COLUMNS, reconcile_you
+    from lab.sheet_writer import write_rows
+    recon = reconcile_you(snapshots, start, you, now, corp)
+    if recon:
+        write_rows("YOU_RECON", RECON_COLUMNS, recon, "recon_id", client)
+        last = recon[-1]
+        print(f"YOU vs eToro {last['date']}: gap ${last['gap_usd']:,.2f} ({last['note']})")
     return filled, navs
 
 

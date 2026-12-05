@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,10 +20,27 @@ from lab.ledger import load_start
 BASE = 100_000.0
 TABS = ["ENGINE_SCORES", "BACKTEST_SCORES", "CARDS", "NEWS_FORMS", "DECISIONS", "V3_ORDERS", "V3_NAV",
         "OUTCOMES", "ENGINE_TRACK", "COMBINER_WEIGHTS", "CALIBRATION", "ENGINE_REPORT", "CORP_ACTIONS", "RUN_LOG_V3"]
-NEVER = {"ETORO_SNAPSHOT"}
-MONEY = {"V3_ORDERS": ["trade_usd", "est_cost_usd", "units"],
+NEVER = {"ETORO_SNAPSHOT", "ETORO_TRADES"}
+MONEY = {"YOU_RECON": ["etoro_total_usd", "lab_you_usd", "gap_usd", "etoro_cash_usd", "lab_cash_usd", "cash_gap_usd",
+                      "etoro_copy_usd", "lab_copy_usd"],
+         "V3_ORDERS": ["trade_usd", "est_cost_usd", "units"],
          "V3_NAV": ["nav_usd", "cash_usd", "vs_hold_usd"]}
 DROP = {"github_run_url", "etoro_asof_utc", "agent_run_id"}
+# free text written by the lab about its own (real-sized) money: dollar figures are rescaled too
+TEXT_MONEY_TABS = {"V3_ORDERS", "V3_NAV", "RUN_LOG_V3", "DECISIONS"}
+_DOLLARS = re.compile(r"\$\s?(-?[\d,]+(?:\.\d+)?)")
+
+
+def scrub_text(text: str, scale: float) -> str:
+    """'$681 left' -> '$599 left' (per $100,000 of the start). Prices of public assets are not
+    written with $ in these tabs, so only the lab's own money is touched."""
+    def _one(m: re.Match) -> str:
+        try:
+            v = float(m.group(1).replace(",", "")) * scale
+        except ValueError:
+            return "$[hidden]"
+        return f"${v:,.0f}"
+    return _DOLLARS.sub(_one, text)
 
 
 def start_value(start: dict[str, dict] | None = None) -> float:
@@ -36,6 +54,10 @@ def anonymise(tab: str, rows: list[dict], scale: float) -> list[dict]:
     out = []
     for r in rows:
         r = {k: v for k, v in r.items() if k not in DROP}
+        if tab in TEXT_MONEY_TABS:
+            for k, v in r.items():
+                if isinstance(v, str) and "$" in v:
+                    r[k] = scrub_text(v, scale)
         for col in MONEY.get(tab, []):
             if r.get(col) not in (None, ""):
                 r[col] = round(float(r[col]) * scale, 6)

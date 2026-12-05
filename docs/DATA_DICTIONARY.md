@@ -47,6 +47,32 @@ Armin's real eToro holdings, read-only, once a day.
 | etoro_asof_utc | eToro's timestamp |
 | created_utc | when the row was written |
 
+### ETORO_TRADES (written by the Claude brief, about 09:53) — PRIVATE, never exported
+Armin's closed eToro trades since 4 Dec, copied exactly from eToro's trading history.
+Used for real exit prices (when clearly in dollars) and real fees in the YOU book.
+
+| Column | Meaning |
+|---|---|
+| trade_id | eToro position ID |
+| symbol | as eToro gives it |
+| close_date, close_rate | when and at what rate the position closed |
+| units, fees, net_profit | as eToro gives them (net_profit excludes fees) |
+| is_mirror | TRUE for copy-trading positions (ignored by the YOU book) |
+| created_utc | |
+
+### YOU_RECON (code, daily job) — the real account vs the lab's YOU book
+One row per complete eToro snapshot, both valued at eToro's own prices that day. Judging only.
+
+| Column | Meaning |
+|---|---|
+| recon_id, date | snapshot day |
+| etoro_total_usd, lab_you_usd, gap_usd | real total, lab total, difference |
+| etoro_cash_usd, lab_cash_usd, cash_gap_usd | cash: a gap means a deposit, withdrawal, fee, dividend or interest the lab hasn't seen |
+| etoro_copy_usd, lab_copy_usd | copy-trading sleeve (the lab keeps it at its 4 Dec value) |
+| unmatched_symbols | eToro symbols the lab doesn't know, and lab holdings missing on eToro ("lab only") |
+| note | "matches" or what differs |
+| created_utc | |
+
 ### CORP_ACTIONS (code, daily job) — splits and dividends after 4 Dec 2026
 | Column | Meaning |
 |---|---|
@@ -100,7 +126,7 @@ Scores the engines would have given on past days, using only data public before 
 | risk_level | low, medium, high from vol_20d_pct |
 | weights | the engine votes used |
 | combiner_version, run_id, created_utc | |
-| house_prob_beat_spy_20d | house score turned into a % chance of beating the S&P 500 over 20 days; blank until CALIBRATION says usable YES |
+| house_prob_beat_spy_20d | % chance of beating the S&P 500 over 20 days, from the core score (plain average of quant, fundamental and macro ranks: the same recipe the back-test used to learn it); blank until CALIBRATION says usable YES |
 
 ### DECISIONS (Claude committee, 08:07)
 | Column | Meaning |
@@ -166,6 +192,10 @@ and no future tuning (quant settings, nightly changes) may either. Armin reviews
 | from_date, to_date | the price window: from_date = the open of the first session after the ~08:40 UTC decision (US same day, London next day); for holdings with no open price (ETH) it falls back to the close before the decision |
 | stock_return_pct, spy_return_pct | |
 | excess_return_pct | stock minus S&P 500 |
+
+If a stock has no close on the planned last day (e.g. a London holiday), its window ends on its last
+real close and the S&P 500 is cut to the same day. When the missing close arrives, the row is
+recomputed under the same id. Complete rows never change.
 | created_utc | |
 
 ### ENGINE_TRACK (code, learning step) — who has been right
@@ -200,6 +230,7 @@ and no future tuning (quant settings, nightly changes) may either. Armin reviews
 | n_fit, n_test | n_fit = points in the final fit; n_test = points predicted out of sample. Walk-forward: each separate 20-day period is predicted by a fit that ended 25+ trading days before it (purge + embargo). Locked-holdout days are never used |
 | brier_test | its error on the test days |
 | brier_test_coinflip | error of always saying 50% on the same days |
+| brier_test_baserate | error of always saying the usual win rate (share of wins in the data each test was fitted on); usable YES needs beating this too |
 | usable | YES only if it beat the coin flip over at least 12 independent test periods; `NO: only k of 12 test periods so far` when it beat the coin flip on too little evidence; NO otherwise |
 | created_utc | |
 
@@ -242,6 +273,7 @@ Judging only: nothing here changes votes or the calibration. Live rows include t
 tab above, plus `README.md`. Before export:
 - every money amount and unit count is divided by the 4 Dec 2026 starting value and multiplied by 100,000, so
   books read "per $100,000" and the real account size is hidden; prices and percentages are unchanged;
-- ETORO_SNAPSHOT is not exported (YOU trades appear only as scaled V3_ORDERS and V3_NAV rows);
+- ETORO_SNAPSHOT and ETORO_TRADES are not exported (YOU trades appear only as scaled V3_ORDERS, V3_NAV and YOU_RECON rows);
+- dollar figures inside the lab's own text (order reasons, notes, run log, decisions) are rescaled the same way;
 - github_run_url, etoro_asof_utc and agent run ids are dropped;
 - Bloomberg files are never exported (licence).
