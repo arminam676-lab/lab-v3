@@ -6,7 +6,7 @@ Sheet ID: 1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4. Brief page: https://app.
 
 A. ETORO SNAPSHOT (copy only, read-only account)
    1. Call get-my-portfolio-summary (account real, includeLogos false, includeOrders false, includeCopiedTraders true, no limit). If page.complete is not true, follow page.next until it is.
-   2. Read ETORO_SNAPSHOT column A; if rows for today already exist, skip to B.
+   2. Read ETORO_SNAPSHOT column A; if rows for today already exist, skip to step 4.
    3. Write rows directly after the last filled row (no blank rows), columns A:H: snapshot_id = <date>|<symbol>, date, symbol (market.symbol exactly), units, value_usd (the holding's value), current_rate, etoro_asof_utc (the answer's timestamp), created_utc. Then one row COPY_SLEEVE (units 1, value_usd = the copied trader's value) and one row CASH (units = totals.balance, value_usd = totals.balance). LAST, only if every holding was read: one row symbol _COMPLETE with units = the number of rows you wrote above it for today, value_usd 0. If anything was missing, do not write _COMPLETE and say so in the message. Read the rows back.
    4. CLOSED TRADES: call get-my-trading-history (account real, minDate 2026-12-04, pageSize 200; next page while hasMore). Read ETORO_TRADES column A; for every trade whose ID is not there yet, write one row after the last filled row, columns A:I: trade_id (the position ID), symbol (exactly as eToro gives it), close_date (close time, as given), close_rate, units, fees, net_profit, is_mirror (TRUE/FALSE as given), created_utc. Copy values exactly; never compute. Read the rows back.
 
