@@ -2,7 +2,6 @@ import pandas as pd
 
 from lab import backtest
 from lab.data.history import parse_history
-from tests.test_fundamental import FakeEarnings
 from tests.test_macro import fake_macro
 from tests.test_quant import HOLD, fake_history_grid
 
@@ -15,8 +14,7 @@ class NoEdgar:
         raise AssertionError
 
 
-def test_backtest_runs_point_in_time(monkeypatch):
-    monkeypatch.setattr(backtest, "CacheOnlyEarnings", lambda: FakeEarnings())
+def test_backtest_runs_point_in_time():
     grid, days = fake_history_grid(n_days=340)
     hist = parse_history(grid)
     macro, _, _ = fake_macro(days[-1])

@@ -10,7 +10,7 @@ Every trading day, four engines look at each holding and answer one question:
 | Engine | Looks at | Status |
 |---|---|---|
 | quant | price and volume patterns (Qlib + LightGBM) | v0.2 rough (honest purged checks + placebo) |
-| fundamental | company accounts and earnings surprises (SEC EDGAR, Alpha Vantage) | v0.1 rough (points, not yet a probability) |
+| fundamental | company accounts (SEC EDGAR, Bloomberg); earnings surprise paused | v0.3 rough (points, not yet a probability) |
 | macro | market mood (VIX regimes) and how each stock behaves in it; FRED | v0.1 rough (points) |
 | news | news stories: ChatGPT fills a fixed form, a formula scores it | v0.1 rough (points) |
 
@@ -20,6 +20,7 @@ All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`). The com
 
 - A score exists only if the engine really computed it. Otherwise the score is empty, never a made-up 50.
 - An engine may only use data up to the day before (no looking into the future).
+- Earnings surprises are paused pending dated, independently checked pre-announcement estimates; see [earnings evidence](docs/EARNINGS_EVIDENCE.md).
 - Every holding gets exactly one row per engine per day. The first complete live score/card batch is preserved; reruns have separate local artifacts.
 - If one engine crashes, the others still run; if the table fails its checks, nothing is written.
 - Honest testing (`lab/validation.py`): results are measured from the next open a trade could get;

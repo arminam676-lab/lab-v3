@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from lab.earnings_policy import POLICY_SUFFIX, current_learning, current_scores
 from lab.run_books import read_tab
 from lab.scoring import (CALIBRATION_COLUMNS, OUTCOME_COLUMNS, TRACK_COLUMNS, WEIGHT_COLUMNS, calibrate,
                          current_outcomes, decision_track, engine_track, new_weights, outcomes)
@@ -26,7 +27,7 @@ from lab.universe import load_holdings
 def house_rows(cards: list[dict]) -> list[dict]:
     return [{"asof_date": str(c["asof_date"]), "engine": "house", "ticker": c["ticker"],
              "status": "RAW" if c.get("house_score") not in ("", None) else "NO_DATA",
-             "raw_score": c.get("house_score"), "prob_beat_spy_20d": None} for c in cards]
+             "raw_score": c.get("house_score"), "prob_beat_spy_20d": None, "run_id": c.get("run_id")} for c in cards]
 
 
 def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[dict]:
@@ -38,7 +39,9 @@ def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[
         by_day.setdefault(r["asof_date"], []).append(r)
     out = []
     for d, rows in by_day.items():
-        cards = build_cards(rows, holdings, d, "BACKTEST", now, history=None,
+        ids = {r.get("run_id") for r in rows}
+        run_id = next(iter(ids)) if len(ids) == 1 else None
+        cards = build_cards(rows, holdings, d, run_id, now, history=None,
                             weights={"quant": 1 / 3, "fundamental": 1 / 3, "macro": 1 / 3, "news": 0.0})
         out += house_rows(cards)
     return out
@@ -64,16 +67,26 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
             score_dates[d] = before[-1].strftime("%Y-%m-%d")
     new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]) for o in stored}, now)
     all_out = stored + new
-    live = scores + house_rows(cards)
+    live = current_scores(scores, house_rows(cards))
     track = engine_track(live, all_out, day, now) + decision_track(decisions, all_out, day, now)
+    for row in track:
+        if row["who"] in ("fundamental", "house"):
+            row["note"] += "; accounts-only policy; legacy scores excluded"
     # what tuning may learn from: fully matured pre-lock back-test and live outcomes
     safe_out = tuning_outcomes(all_out, spy_days, day)
-    tune_live = engine_track(tuning_rows(live), safe_out, day, now)
-    tune_bt = engine_track(tuning_rows(bt_rows + bt_house), safe_out, day, now, source="backtest")
+    safe_live = tuning_rows(live)
+    safe_bt = tuning_rows(current_scores(bt_rows, bt_house))
+    tune_live = engine_track(safe_live, safe_out, day, now)
+    tune_bt = engine_track(safe_bt, safe_out, day, now, source="backtest")
     result = {"outcomes": new, "track": track, "weights": None,
-              "calibration": calibrate(tuning_rows(bt_house + house_rows(cards)), safe_out, day, now)}
-    if reweight or pd.Timestamp(day).dayofweek == 0 or not read_tab(client, "COMBINER_WEIGHTS"):
+              "calibration": calibrate([r for r in safe_live + safe_bt if r["engine"] == "house"], safe_out, day, now)}
+    if result["calibration"]:
+        result["calibration"]["calibration_id"] += POLICY_SUFFIX
+    if reweight or pd.Timestamp(day).dayofweek == 0 or not current_learning(
+            read_tab(client, "COMBINER_WEIGHTS"), "weights_id"):
         result["weights"] = new_weights(tune_live + tune_bt, day, now)
+        result["weights"]["weights_id"] += POLICY_SUFFIX
+        result["weights"]["rule"] += "; legacy earnings-based fundamental evidence excluded"
     return result
 
 

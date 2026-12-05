@@ -1,6 +1,4 @@
 """Locked holdout and the no-look-ahead confirmations (A-C of the 5 Dec leak check)."""
-from datetime import date
-
 import pandas as pd
 
 from lab.validation import in_holdout, independent_periods, load_holdout, tuning_rows
@@ -58,12 +56,3 @@ def test_macro_mood_uses_only_data_up_to_the_cutoff():
     a = MacroEngine(history=hist, macro=full).score(asof, HOLD)
     b = MacroEngine(history=hist, macro=cut).score(asof, HOLD)
     assert [(r["ticker"], r["raw_score"], r["reason"]) for r in a] == [(r["ticker"], r["raw_score"], r["reason"]) for r in b]
-
-
-def test_earnings_known_by_the_decision_morning_only():
-    """(B) A result reported on the day before the decision counts (public by the morning; the
-    outcome now starts at the next open, after the reaction); one reported on the decision day does not."""
-    from lab.engines.fundamental import earnings_surprise
-    q = [{"reportedDate": "2026-12-04", "surprisePercentage": "5.0"}]
-    assert earnings_surprise(q, date(2026, 12, 4)) == 5.0       # decision 5 Dec, cutoff 4 Dec
-    assert earnings_surprise(q, date(2026, 12, 3)) is None      # decision 4 Dec: not yet known

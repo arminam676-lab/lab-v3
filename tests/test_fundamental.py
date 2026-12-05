@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from lab.engines.fundamental import (FundamentalEngine, annual_values, company_signals,
-                                     earnings_surprise, rank_points)
+                                     rank_points)
 from lab.schema import validate_rows
 
 FIX = Path(__file__).parent / "fixtures"
@@ -20,14 +20,6 @@ class FakeEdgar:
 
     def facts(self, cik):
         return self.by_cik[cik]
-
-
-class FakeEarnings:
-    def __init__(self, q=None):
-        self.q = q or {}
-
-    def quarters(self, t, today):
-        return self.q.get(t)
 
 
 def test_only_filings_public_before_cutoff_are_used():
@@ -51,14 +43,6 @@ def test_old_accounts_give_no_signals():
     assert s == {} and "old" in why
 
 
-def test_earnings_surprise_window():
-    q = [{"reportedDate": "2026-10-29", "surprisePercentage": "4.2"},
-         {"reportedDate": "2026-07-29", "surprisePercentage": "-1.0"}]
-    assert earnings_surprise(q, date(2026, 12, 3)) == 4.2
-    assert earnings_surprise(q, date(2026, 10, 28)) is None          # newer one not public yet; older > 90 days
-    assert earnings_surprise(None, date(2026, 12, 3)) is None
-
-
 def test_rank_points():
     p = rank_points({"A": {"x": 1, "y": 1, "z": 1}, "B": {"x": 2, "y": 2, "z": 2}, "C": {"x": 3, "y": 3}})
     assert p["A"][0] == 0.0 and p["B"][0] == 66.7 and "C" not in p   # C has only 2 signals
@@ -72,9 +56,11 @@ def test_engine_rows():
             {"ticker": "TSM", "sec_ticker": "TSM"}, {"ticker": "RR.L", "sec_ticker": ""},
             {"ticker": "XYZ", "sec_ticker": "XYZ"}]
     asof = "2026-12-04"
-    rows = FundamentalEngine(edgar=FakeEdgar(), earnings=FakeEarnings()).score(asof, hold)
+    rows = FundamentalEngine(edgar=FakeEdgar()).score(asof, hold)
     by = {r["ticker"]: r for r in rows}
     assert by["MSFT"]["status"] == "RAW" and by["BP.L"]["status"] == "RAW"
+    assert "earnings surprise paused" in by["MSFT"]["reason"]
+    assert by["MSFT"]["engine_version"] == "0.3.0"
     assert by["MSFT"]["prob_beat_spy_20d"] is None and 0 <= by["MSFT"]["raw_score"] <= 100
     assert by["TSM"]["status"] == "NO_DATA" and "old" in by["TSM"]["reason"]
     assert "not an SEC filer" in by["RR.L"]["reason"]
@@ -98,6 +84,29 @@ def test_uk_company_scored_from_bloomberg():
     bb = {"RR.L": [dict(ticker="RR.L", fiscal_year_end=y + "-12-31", announced=a, total_assets=ta, net_income=ni,
                         revenue="17800", cost_of_revenue="13000", gross_profit="", cfo="3500", currency="GBP")
                    for y, a, ta, ni in (("2024", "2025-02-27", "35000", "2500"), ("2025", "2026-02-26", "38000", "3000"))]}
-    rows = FundamentalEngine(edgar=FakeEdgar(), earnings=FakeEarnings(), bloomberg=bb).score("2026-12-04", hold)
+    rows = FundamentalEngine(edgar=FakeEdgar(), bloomberg=bb).score("2026-12-04", hold)
     rr = {r["ticker"]: r for r in rows}["RR.L"]
     assert rr["status"] == "RAW" and "Bloomberg accounts for year ending 2025-12-31" in rr["reason"]
+
+
+def test_scoring_only_uses_accounts_even_with_earnings_key(monkeypatch):
+    from lab.engines import fundamental
+    monkeypatch.setenv("ALPHAVANTAGE_API_KEY", "not-a-real-key")
+    seen = {}
+    original = fundamental.rank_points
+
+    def capture(signals, weights):
+        seen.update(signals)
+        return original(signals, weights)
+
+    def no_fetch(*args, **kwargs):
+        raise AssertionError("unexpected network call")
+
+    monkeypatch.setattr(fundamental, "rank_points", capture)
+    monkeypatch.setattr(fundamental, "_get_json", no_fetch)
+    holdings = [{"ticker": "MSFT", "sec_ticker": "MSFT"},
+                {"ticker": "BP.L", "sec_ticker": "BP", "market": "LSE"}]
+    rows = FundamentalEngine(edgar=FakeEdgar(), bloomberg={}).score("2026-12-04", holdings)
+    assert all(r["status"] == "RAW" for r in rows)
+    assert set(seen) == {"MSFT", "BP.L"}
+    assert all("earnings_surprise" not in signals for signals in seen.values())

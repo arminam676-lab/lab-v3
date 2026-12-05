@@ -139,16 +139,21 @@ def report(sources: dict[str, list[dict]], outs: list[dict], day: str, now: str,
 
 
 def run(day: str, client, now: str, extra_trials: int = 0) -> list[dict]:
+    from lab.earnings_policy import current_scores
     from lab.run_books import read_tab
     from lab.run_learning import backtest_house, house_rows
     from lab.scoring import current_outcomes
     from lab.universe import load_holdings
     live = [dict(s, asof_date=str(s["asof_date"])) for s in read_tab(client, "ENGINE_SCORES")]
-    live += house_rows(read_tab(client, "CARDS"))
+    live = current_scores(live, house_rows(read_tab(client, "CARDS")))
     bt = [dict(r, asof_date=str(r["asof_date"])) for r in read_tab(client, "BACKTEST_SCORES")]
-    bt += backtest_house(bt, load_holdings(), now)
+    bt = current_scores(bt, backtest_house(bt, load_holdings(), now))
     outs = current_outcomes(read_tab(client, "OUTCOMES"))
-    return report({"backtest": bt, "live": live}, outs, day, now, extra_trials)
+    rows = report({"backtest": bt, "live": live}, outs, day, now, extra_trials)
+    for row in rows:
+        if row["who"] in ("fundamental", "house"):
+            row["note"] += "; accounts-only policy; legacy scores excluded"
+    return rows
 
 
 def main(argv=None) -> int:
