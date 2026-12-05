@@ -46,14 +46,20 @@ jobs:
           path: data_cache
           key: data-cache-${{ github.run_id }}
           restore-keys: data-cache-
+      - name: Is New York open today?
+        id: cal
+        run: |
+          DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
+          python -m lab.market_calendar --date "$DAY"
       - name: Learning step (outcomes, track records, Monday engine votes)
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && (steps.cal.outputs.open == 'true' || inputs.date != '')
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
           python -m lab.run_learning --date "$DAY"
       - name: Score holdings
+        if: steps.cal.outputs.open == 'true' || inputs.date != '' || github.event_name == 'push'
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
@@ -76,7 +82,8 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
-          python -m lab.health --step daily --status "${{ job.status }}" --date "$DAY"
+          DETAIL=""; [ "${{ steps.cal.outputs.open }}" = "false" ] && [ -z "${{ inputs.date }}" ] && DETAIL="MARKET_CLOSED: New York closed today, no engines or decisions"
+          python -m lab.health --step daily --status "${{ job.status }}" --date "$DAY" --detail "$DETAIL"
       - uses: actions/upload-artifact@v4
         with:
           name: engine-scores
