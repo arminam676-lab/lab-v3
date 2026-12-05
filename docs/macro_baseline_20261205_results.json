@@ -1,0 +1,96 @@
+{
+  "experiment_id": "20261205-macro-vs-history-78",
+  "status": "no_edge",
+  "n_periods": 49,
+  "n_paired_stock_periods": 3792,
+  "n_exclusions": 30,
+  "n_stocks_requested": 78,
+  "n_stocks_evaluated": 78,
+  "min_stocks_per_period": 77,
+  "max_stocks_per_period": 78,
+  "first_cutoff": "2023-01-03",
+  "last_cutoff": "2026-10-30",
+  "first_entry": "2023-01-04",
+  "last_outcome": "2026-11-30",
+  "means": {
+    "macro_rho": 0.04197212731659154,
+    "baseline_rho": 0.03904119103509985,
+    "delta_rho": 0.0029309362814916996,
+    "macro_auc": 0.5211356375126699,
+    "baseline_auc": 0.5239611568290595
+  },
+  "uncertainty": {
+    "method": "paired circular moving-block bootstrap",
+    "draws": 10000,
+    "block_periods": 3,
+    "seed": 20261205,
+    "macro_rho_ci95": [
+      -0.025259619848261423,
+      0.1113031037882157
+    ],
+    "baseline_rho_ci95": [
+      -0.02795860935893432,
+      0.1068066264250101
+    ],
+    "delta_rho_ci95": [
+      -0.017565084237982597,
+      0.023166326562531824
+    ]
+  },
+  "years": {
+    "2023": {
+      "n_periods": 13,
+      "macro_rho": 0.04224722645775277,
+      "baseline_rho": 0.04208948945791051,
+      "delta_rho": 0.00015773699984226474,
+      "macro_auc": 0.5170615370849263,
+      "baseline_auc": 0.5243612321223698
+    },
+    "2024": {
+      "n_periods": 13,
+      "macro_rho": 0.047497037375579865,
+      "baseline_rho": 0.0684133680085097,
+      "delta_rho": -0.02091633063292981,
+      "macro_auc": 0.5317897127523408,
+      "baseline_auc": 0.5492211672770735
+    },
+    "2025": {
+      "n_periods": 12,
+      "macro_rho": 0.06824826295179394,
+      "baseline_rho": 0.06455217556150267,
+      "delta_rho": 0.0036960873902912735,
+      "macro_auc": 0.5332135376337556,
+      "baseline_auc": 0.5322271598315439
+    },
+    "2026": {
+      "n_periods": 11,
+      "macro_rho": 0.006452695750739466,
+      "baseline_rho": -0.02710408118923654,
+      "delta_rho": 0.03355677693997601,
+      "macro_auc": 0.5001834126028437,
+      "baseline_auc": 0.48461814313205714
+    }
+  },
+  "vix": {
+    "source": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+    "rows": 5550,
+    "first": "2005-01-03",
+    "last": "2026-12-04",
+    "missing_price_sessions": 0
+  },
+  "provenance": {
+    "archive_sha256": "5edb66e4fa5b3049af377f447515dd9823623b14300fc0e55880abf41312326c",
+    "prior_manifest_sha256": "9a31e6044f37da37eca69090abf74aafe735816e9bf8e3ade3c823a50e15f338",
+    "vix_sha256": "768a06929407201bd6e943863f641ff3572bce7ef07453bd6728ef6bc95cb0c6",
+    "script_sha256": "637431be4c07d4aca38b900345e9f96025fe53d37315b47c38e59c1abbe20e57",
+    "engine_sha256": "8cda1c15e699eb22acc6422d3dcee56793aa3aa5e46cc1c2430f68ce4d887a89",
+    "protocol_sha256": "92c8d896cff8380d0ca4f20cf506b261e56d91ab8cda50f1a7dc2a82c8d63410",
+    "git_head": "52ab91af59f0eb93768014ecb7bf992169d60e50",
+    "created_utc": "2026-12-05T16:00:22.972146+00:00",
+    "python": "3.11.9",
+    "numpy": "1.26.4",
+    "pandas": "2.2.3"
+  },
+  "cost_gbp": 0,
+  "elapsed_seconds": 562.3781627999997
+}
