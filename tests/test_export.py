@@ -30,3 +30,14 @@ def test_snapshot_never_exported(tmp_path):
     assert "ETORO_SNAPSHOT" not in counts and not (tmp_path / "ETORO_SNAPSHOT.csv").exists()
     text = (tmp_path / "V3_ORDERS.csv").read_text()
     assert ",500" in text and ",1000," not in text           # price kept, dollars rescaled
+
+
+def test_rejected_order_text_has_no_real_dollar_amounts(tmp_path):
+    from lab.export_dataset import scrub_text
+    scale = BASE / start_value()
+    tabs = {"V3_ORDERS": [["order_id", "status", "reject_reason", "trade_usd"],
+                          ["o", "REJECTED", "not enough cash ($681 left, needs $3,400)", ""]]}
+    export(FakeClient(tabs), tmp_path, "T")
+    text = (tmp_path / "V3_ORDERS.csv").read_text()
+    assert "681" not in text and "3,400" not in text and "not enough cash ($" in text
+    assert scrub_text("needs $1,000", scale) == f"needs ${1000 * scale:,.0f}"

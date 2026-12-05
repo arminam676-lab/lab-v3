@@ -107,3 +107,38 @@ def test_you_trades_from_etoro_snapshots():
     assert "2026-12-07|YOU|LLY" not in o and all(x["status"] == "FILLED" for x in o.values())
     p = snapshot_prices(snaps, pd.Timestamp("2026-12-09"))
     assert p["PFE"] == 30 and p["COPY_SLEEVE"] == 14800       # 9 Dec has no marker, so 8 Dec counts
+
+
+def _snap(day, rows):
+    out = [{"date": day, "symbol": s, "units": u, "value_usd": v} for s, u, v in rows]
+    return out + [{"date": day, "symbol": "_COMPLETE", "units": len(rows), "value_usd": 0}]
+
+
+def test_exit_uses_etoro_close_price_and_fees_and_reconciles():
+    from lab.ledger import reconcile_you, you_orders_from_snapshots
+    start = {"PFE": {"units": 100.0, "start_price": 25.0, "tradeable": True},
+             "CASH": {"units": 500.0, "start_price": 1.0, "tradeable": False},
+             "COPY_SLEEVE": {"units": 1.0, "start_price": 1000.0, "tradeable": False}}
+    snaps = _snap("2026-12-07", [("PFE", 100, 2600), ("CASH", 500, 500), ("COPY_SLEEVE", 1, 1000)]) + \
+        _snap("2026-12-08", [("CASH", 3090, 3090), ("COPY_SLEEVE", 1, 1010)])
+    closed = [{"trade_id": "1", "symbol": "PFE", "close_date": "2026-12-08T14:00:00Z", "close_rate": 26.0,
+               "units": 100, "fees": 10, "is_mirror": "FALSE"}]
+    you = you_orders_from_snapshots(snaps, start, "T", [], closed)
+    ex = [o for o in you if o["action"] == "EXIT"][0]
+    assert ex["fill_price_usd"] == 26.0 and ex["est_cost_usd"] == 10 and "eToro history" in ex["reject_reason"]
+    # without the closed-trade record the exit price is clearly labelled an estimate
+    guess = [o for o in you_orders_from_snapshots(snaps, start, "T", [], []) if o["action"] == "EXIT"][0]
+    assert "ESTIMATED" in guess["reject_reason"]
+    rec = {r["date"]: r for r in reconcile_you(snaps, start, you, "T")}
+    assert rec["2026-12-07"]["gap_usd"] == 0 and rec["2026-12-07"]["note"] == "matches"
+    d8 = rec["2026-12-08"]                      # 500 + 2600 - 10 fees = 3090: cash matches; copy sleeve moved +10
+    assert d8["cash_gap_usd"] == 0 and d8["gap_usd"] == 10
+
+
+def test_deposit_and_unknown_symbol_are_flagged():
+    from lab.ledger import reconcile_you
+    start = {"PFE": {"units": 10.0, "start_price": 25.0, "tradeable": True},
+             "CASH": {"units": 100.0, "start_price": 1.0, "tradeable": False}}
+    snaps = _snap("2026-12-07", [("PFE", 10, 250), ("CASH", 600, 600), ("PFE.US", 1, 25)])
+    r = reconcile_you(snaps, start, [], "T")[0]
+    assert r["cash_gap_usd"] == 500 and "deposit" in r["note"] and "PFE.US" in r["unmatched_symbols"]

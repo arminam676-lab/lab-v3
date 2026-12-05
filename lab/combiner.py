@@ -10,7 +10,8 @@ Plain words:
 3. The card also says how many engines are above the middle, how much they disagree, the
    engine with the strongest opinion and its reason, the quant engine's probability, and a
    risk level from the last 20 days of price swings.
-house_prob_beat_spy_20d turns the house score into a chance of beating the S&P 500 over 20 days,
+house_prob_beat_spy_20d turns the core score (plain average of the quant, fundamental and macro
+ranks: the recipe the back-test can rebuild) into a chance of beating the S&P 500 over 20 days,
 using the newest CALIBRATION row, but only when that calibration beat a coin flip on held-out data.
 """
 from __future__ import annotations
@@ -65,6 +66,16 @@ def volatility_20d(history: dict[str, pd.DataFrame] | None, holding: dict, cutof
     return round(float(close.pct_change().dropna().std() * np.sqrt(252) * 100), 1)
 
 
+CORE_ENGINES = ("quant", "fundamental", "macro")
+
+
+def core_score(card: dict) -> float | None:
+    """Plain average of the quant, fundamental and macro ranks on a card (no news, equal votes):
+    the score the calibration is learned on, in the back-test and live alike."""
+    vals = [float(card[f"{e}_rank"]) for e in CORE_ENGINES if card.get(f"{e}_rank") not in (None, "")]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
 def build_cards(rows: list[dict], holdings: list[dict], asof_date: str, run_id: str, created_utc: str,
                 history: dict[str, pd.DataFrame] | None = None, weights: dict[str, float] | None = None,
                 calibration: dict | None = None) -> list[dict]:
@@ -104,6 +115,6 @@ def build_cards(rows: list[dict], holdings: list[dict], asof_date: str, run_id: 
             "combiner_version": VERSION,
             "run_id": run_id,
             "created_utc": created_utc,
-            "house_prob_beat_spy_20d": house_probability(house, calibration),
         })
+        cards[-1]["house_prob_beat_spy_20d"] = house_probability(core_score(cards[-1]), calibration)
     return cards

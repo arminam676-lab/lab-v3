@@ -64,7 +64,10 @@ def _first_open_usd(history, hold: dict, session: pd.Timestamp | None, cutoff: p
 
 def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates: dict[str, str],
              known: set[str], now: str) -> list[dict]:
-    """New matured outcomes. score_dates: {asof_date: data_cutoff}. known: outcome_ids already stored.
+    """New or revised matured outcomes. score_dates: {asof_date: data_cutoff}.
+    known: stored outcomes as {outcome_id: row} (a plain set of ids = never revise).
+    A row whose stock had no close on the planned last day ends early, with the S&P 500 cut to the
+    same day; when the missing close turns up later the row is recomputed under the same id.
 
     Measured the way a trade would really go (rule 7 fills): from the OPEN of the first session
     of the stock's own market after the ~08:40 UTC decision (US: that day; London: next day),
@@ -91,11 +94,12 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
             if i + h - 1 >= len(cal):
                 continue
             end = cal[i + h - 1]
-            spy_r = float(spy.iloc[i + h - 1] / s0 - 1)
+            end_s = end.strftime("%Y-%m-%d")
             for hold in holdings:
                 oid = outcome_id(day, hold["ticker"], h)
-                if oid in known:
-                    continue
+                old = known.get(oid) if isinstance(known, dict) else ({} if oid in known else None)
+                if old is not None and (not isinstance(known, dict) or str(old.get("to_date", "")) >= end_s):
+                    continue                  # stored and complete
                 hold_m = dict(hold, market=hold.get("market") or "US")
                 p0, d0 = _first_open_usd(history, hold_m, fill_session(history, hold_m, day), c)
                 p1, d1 = last_close_usd(history, hold, end)
@@ -106,6 +110,14 @@ def outcomes(history: dict[str, pd.DataFrame], holdings: list[dict], score_dates
                     continue
                 if d1 < d0 or (d0 == c_s and d1 == d0):   # window must cover at least one session
                     continue
+                if old is not None and d1 <= str(old.get("to_date", "")):
+                    continue                  # no newer price yet: keep the stored row
+                # the S&P 500 is measured to the SAME last day as the stock (a missing stock close,
+                # e.g. a London holiday, shortens both); the row is revised once the real end arrives
+                spy_end = spy.loc[:pd.Timestamp(d1)]
+                if not len(spy_end):
+                    continue
+                spy_r = float(spy_end.iloc[-1] / s0 - 1)
                 r = p1 / p0 - 1
                 out.append({"outcome_id": oid, "date": day, "ticker": hold["ticker"], "horizon_days": h,
                             "from_date": d0, "to_date": d1, "stock_return_pct": round(100 * r, 3),
@@ -145,7 +157,7 @@ def engine_track(scores: list[dict], outs: list[dict], day: str, now: str, sourc
                         per_block.setdefault(block_of(d, h), []).append(rc)
                         n_days += 1
                 n += len(pairs)
-                for s in todays:
+                for s in todays if h == CAL_HORIZON else []:     # a 20-day chance is judged at 20 days only
                     if s.get("prob_beat_spy_20d") not in (None, ""):
                         p = float(s["prob_beat_spy_20d"]) / 100
                         briers.append((p - (1.0 if ex[(d, s["ticker"], h)] > 0 else 0.0)) ** 2)
@@ -229,7 +241,7 @@ def new_weights(track: list[dict], day: str, now: str, horizon: int = 20) -> dic
 
 
 CALIBRATION_COLUMNS = ["calibration_id", "date", "intercept", "slope", "n_fit", "n_test", "brier_test",
-                       "brier_test_coinflip", "usable", "created_utc"]
+                       "brier_test_coinflip", "usable", "created_utc", "brier_test_baserate"]
 MIN_CALIBRATION = 300
 CAL_HORIZON = 20
 MIN_FIT_PERIODS = 3         # independent 20-day periods before the first test period
@@ -258,7 +270,8 @@ def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict |
     Tested honestly, walk-forward: the dates are cut into separate 20-day periods; each period
     is predicted by a fit on dates that ended at least 20 + 5 trading days before it (purge +
     embargo, so no fitting answer overlaps a test answer). Usable only if, over at least 12 such
-    test periods, the test Brier beats always saying 50%. Callers must leave out the locked
+    test periods, the test Brier beats both always saying 50% and always saying the usual win rate
+    (the share of wins in the data each fold was fitted on). Callers must leave out the locked
     holdout (lab.validation.tuning_rows). A mild penalty (C=1) keeps the slope modest.
     n_fit = points in the final fit; n_test = points predicted out of sample.
     """
@@ -273,7 +286,7 @@ def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict |
                  and (r["asof_date"], r["ticker"], CAL_HORIZON) in ex)
     if len(pts) < MIN_CALIBRATION or len({p[2] for p in pts}) < 2:
         return None
-    preds, test = [], []
+    preds, base, test = [], [], []
     for fit_dates, test_dates in calibration_folds([p[0] for p in pts]):
         fit = [p for p in pts if p[0] in fit_dates]
         in_b = [p for p in pts if p[0] in test_dates]
@@ -281,14 +294,19 @@ def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict |
             continue
         m = LogisticRegression(C=1.0).fit([[p[1]] for p in fit], [p[2] for p in fit])
         preds += list(m.predict_proba([[p[1]] for p in in_b])[:, 1])
+        rate = float(np.mean([p[2] for p in fit]))       # "always say the usual win rate", known at the time
+        base += [rate] * len(in_b)
         test += in_b
     if not test:
         return None
     n_periods = len({block_of(p[0], CAL_HORIZON) for p in test})
     brier = float(np.mean([(q - p[2]) ** 2 for q, p in zip(preds, test)]))
     coin = float(np.mean([(0.5 - p[2]) ** 2 for p in test]))
+    base_brier = float(np.mean([(q - p[2]) ** 2 for q, p in zip(base, test)]))
     if brier >= coin:
         usable = "NO"
+    elif brier >= base_brier:
+        usable = "NO: no better than always saying the usual win rate"
     elif n_periods < MIN_TEST_PERIODS:
         usable = f"NO: only {n_periods} of {MIN_TEST_PERIODS} test periods so far"
     else:
@@ -297,7 +315,7 @@ def calibrate(house: list[dict], outs: list[dict], day: str, now: str) -> dict |
     return {"calibration_id": day, "date": day, "intercept": round(float(final.intercept_[0]), 5),
             "slope": round(float(final.coef_[0][0]), 5), "n_fit": len(pts), "n_test": len(test),
             "brier_test": round(brier, 5), "brier_test_coinflip": round(coin, 5),
-            "usable": usable, "created_utc": now}
+            "usable": usable, "created_utc": now, "brier_test_baserate": round(base_brier, 5)}
 
 
 def house_probability(house_score, cal: dict | None) -> float | None:

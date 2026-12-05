@@ -112,7 +112,7 @@ def book_state(book: str, start: dict[str, dict], orders: list[dict], corp: list
             events.append((str(e["date"]), 0, e))            # corporate actions before that day's trades
     if book != "HOLD":
         for o in orders:
-            if o["book"] == book and o["status"] == "FILLED":
+            if o["book"] == book and o["status"] == "FILLED" and (upto is None or str(o.get("fill_date") or "") <= upto):
                 events.append((str(o.get("fill_date") or ""), 1, o))
     for _, kind, x in sorted(events, key=lambda z: (z[0], z[1])):
         if kind == 1:
@@ -154,13 +154,27 @@ def snapshot_prices(snapshots: list[dict], upto: pd.Timestamp) -> dict[str, floa
     return {k: v[1] for k, v in out.items()}
 
 
+ETORO_TRADE_COLUMNS = ["trade_id", "symbol", "close_date", "close_rate", "units", "fees", "net_profit",
+                       "is_mirror", "created_utc"]
+
+
+def _closed_between(closed: list[dict] | None, sym: str, after: str, upto: str) -> list[dict]:
+    return [c for c in (closed or []) if c.get("symbol") == sym and after < str(c.get("close_date", ""))[:10] <= upto
+            and str(c.get("is_mirror", "")).upper() not in ("TRUE", "YES", "1")]
+
+
 def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now: str,
-                              corp: list[dict] | None = None) -> list[dict]:
+                              corp: list[dict] | None = None, closed: list[dict] | None = None) -> list[dict]:
     """Every change in Armin's eToro units between snapshots = one FILLED YOU order at eToro's price.
-    Splits between two snapshots are applied to the earlier units first, so they are not trades."""
+    Splits between two snapshots are applied to the earlier units first, so they are not trades.
+    Sales use eToro's real closed trades (ETORO_TRADES) when they exist: their fees become the
+    cost, and their close price replaces the snapshot guess when it is clearly in dollars
+    (within 20% of the last snapshot price). A full exit no longer reuses yesterday's price
+    silently: without a closed-trade record it is marked as an estimate."""
     splits = [e for e in (corp or []) if e["kind"] == "SPLIT" and e.get("factor")]
     by_day: dict[str, dict[str, tuple[float, float]]] = {}
     for r in complete_snapshots(snapshots):
+        by_day.setdefault(str(r["date"]), {})          # a day with only cash still counts (everything sold)
         if r["symbol"] in ("CASH", "COPY_SLEEVE"):
             continue
         u = float(r["units"] or 0)
@@ -168,6 +182,7 @@ def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now
     prev = {t: (v["units"], v["start_price"]) for t, v in start.items() if t not in ("CASH", "COPY_SLEEVE")}
     out, prev_day = [], START_DATE
     for day in sorted(by_day):
+        prev_seen = prev_day
         for e in splits:
             if prev_day < str(e["date"]) <= day and e["ticker"] in prev:
                 u, p = prev[e["ticker"]]
@@ -182,10 +197,25 @@ def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now
                 continue
             price = p1 or p0
             action = ("BUY" if u0 == 0 else "ADD") if diff > 0 else ("EXIT" if u1 == 0 else "TRIM")
+            cost, note = 0.0, "real eToro trade (from snapshots)"
+            if diff < 0:
+                cl = _closed_between(closed, sym, prev_seen, day)
+                if cl:
+                    cost = round(sum(float(c.get("fees") or 0) for c in cl), 2)
+                    units_c = sum(abs(float(c.get("units") or 0)) for c in cl)
+                    rate = (sum(abs(float(c.get("units") or 0)) * float(c.get("close_rate") or 0) for c in cl) / units_c
+                            if units_c else 0)
+                    if rate and p0 and 0.8 <= rate / p0 <= 1.25:
+                        price = rate
+                        note = "real eToro trade (close price and fees from eToro history)"
+                    else:
+                        note = "real eToro trade (fees from eToro history; price from snapshot)"
+                elif u1 == 0:
+                    note = "real eToro exit; price ESTIMATED from the last snapshot (no closed-trade record yet)"
             out.append({"order_id": f"{day}|YOU|{sym}", "decision_date": day, "book": "YOU", "ticker": sym,
                         "action": action, "conviction": None, "house_score": None, "vol_20d_pct": None,
                         "signal": None, "calm": None, "trade_pct": None, "trade_usd": round(diff * price, 2),
-                        "est_cost_usd": 0.0, "status": "FILLED", "reject_reason": "real eToro trade (from snapshots)",
+                        "est_cost_usd": cost, "status": "FILLED", "reject_reason": note,
                         "fill_date": day, "fill_price_usd": round(price, 4), "units": round(diff, 6),
                         "rules_version": "", "created_utc": now})
         prev = {sym: now_pos.get(sym, (0.0, prev.get(sym, (0, 0))[1])) for sym in set(prev) | set(now_pos)}
@@ -296,3 +326,51 @@ def trend_orders(day: str, start: dict[str, dict], units: dict[str, float], cash
         cash_left -= usd + cost
         r.update(trade_usd=usd, est_cost_usd=cost, trade_pct=round(100 * usd / nav, 3))
     return sells + buys
+
+
+RECON_COLUMNS = ["recon_id", "date", "etoro_total_usd", "lab_you_usd", "gap_usd", "etoro_cash_usd", "lab_cash_usd",
+                 "cash_gap_usd", "etoro_copy_usd", "lab_copy_usd", "unmatched_symbols", "note", "created_utc"]
+
+
+def reconcile_you(snapshots: list[dict], start: dict[str, dict], you_orders: list[dict], now: str,
+                  corp: list[dict] | None = None, known: set[str] | None = None) -> list[dict]:
+    """One row per complete eToro snapshot: the real account vs the lab's YOU book, both at
+    eToro's own prices that day. Units match by construction (YOU trades come from the units),
+    so a gap is cash (deposits, withdrawals, fees, interest) or the copy sleeve moving, plus any
+    eToro symbol the lab does not know. Judging only: the YOU book is not changed."""
+    rows_by_day: dict[str, list[dict]] = {}
+    for r in complete_snapshots(snapshots):
+        rows_by_day.setdefault(str(r["date"]), []).append(r)
+    known = known if known is not None else set(start)
+    out = []
+    for day, rows in sorted(rows_by_day.items()):
+        real = {r["symbol"]: float(r["value_usd"] or 0) for r in rows}
+        total = round(sum(real.values()), 2)
+        units, cash = book_state("YOU", start, you_orders, corp, day)
+        lab_hold = 0.0
+        for r in rows:
+            if r["symbol"] in ("CASH", "COPY_SLEEVE"):
+                continue
+            u = float(r["units"] or 0)
+            if u:
+                lab_hold += units.get(r["symbol"], 0.0) * float(r["value_usd"] or 0) / u
+        lab_copy = float(start.get("COPY_SLEEVE", {}).get("units", 0)) * float(start.get("COPY_SLEEVE", {}).get("start_price", 0))
+        lab_total = round(lab_hold + cash + lab_copy, 2)
+        e_cash, e_copy = real.get("CASH", 0.0), real.get("COPY_SLEEVE", 0.0)
+        unmatched = sorted(s for s in real if s not in known and s not in ("CASH", "COPY_SLEEVE"))
+        unmatched += sorted(f"{t} (lab only)" for t, u in units.items()
+                            if u > 1e-9 and t not in real and t not in ("CASH", "COPY_SLEEVE"))
+        cash_gap = round(e_cash - cash, 2)
+        notes = []
+        if abs(cash_gap) > 5:
+            notes.append("cash differs: a deposit, withdrawal, fee, dividend or interest the lab has not seen")
+        if abs(e_copy - lab_copy) > 5:
+            notes.append("copy sleeve value moved (the lab keeps it at its 4 Dec value)")
+        if unmatched:
+            notes.append("holdings differ between eToro and the lab: check the holdings list and ticker names")
+        out.append({"recon_id": day, "date": day, "etoro_total_usd": total, "lab_you_usd": lab_total,
+                    "gap_usd": round(total - lab_total, 2), "etoro_cash_usd": round(e_cash, 2),
+                    "lab_cash_usd": round(cash, 2), "cash_gap_usd": cash_gap, "etoro_copy_usd": round(e_copy, 2),
+                    "lab_copy_usd": round(lab_copy, 2), "unmatched_symbols": ",".join(unmatched),
+                    "note": "; ".join(notes) or "matches", "created_utc": now})
+    return out

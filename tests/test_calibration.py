@@ -57,3 +57,26 @@ def test_fit_never_overlaps_the_period_it_predicts():
 def test_too_little_data():
     h, o = make(n_days=20)
     assert calibrate(h, o, "2026-12-05", "T") is None
+
+
+def test_usual_win_rate_must_be_beaten_too():
+    rng = np.random.default_rng(5)
+    house, outs = [], []
+    for day in pd.bdate_range("2024-01-02", periods=400)[::5]:
+        d = day.strftime("%Y-%m-%d")
+        for t in range(12):
+            s = rng.uniform(0, 100)                   # score means nothing ...
+            up = rng.random() < 0.75                  # ... but most stocks beat the S&P 500
+            house.append({"asof_date": d, "ticker": f"T{t}", "engine": "house", "raw_score": s})
+            outs.append({"date": d, "ticker": f"T{t}", "horizon_days": 20,
+                         "excess_return_pct": 2.0 if up else -2.0})
+    cal = calibrate(house, outs, "2026-12-05", "T")
+    assert cal["brier_test"] < cal["brier_test_coinflip"]          # beats a coin flip ...
+    assert cal["usable"] != "YES" and house_probability(90, cal) is None   # ... but not the win rate
+
+
+def test_card_percent_uses_the_same_score_the_calibration_learned():
+    from lab.combiner import core_score
+    card = {"quant_rank": 90, "fundamental_rank": 60, "macro_rank": "", "news_rank": 0, "house_score": 50}
+    assert core_score(card) == 75.0                     # news and learned votes left out
+    assert core_score({"quant_rank": "", "fundamental_rank": None, "macro_rank": ""}) is None
