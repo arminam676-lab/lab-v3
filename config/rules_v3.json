@@ -1,0 +1,24 @@
+{
+  "version": "V3.0",
+  "approved": "2026-12-05 by Armin (in chat)",
+  "paper_only": true,
+  "books": ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"],
+  "books_start": "real eToro holdings at the 2026-12-04 close",
+  "max_actions_per_day": 2,
+  "conviction_levels": [1, 2, 3],
+  "size": {
+    "base_pct": 3.0,
+    "signal": "(house_score - 50) / 50",
+    "conviction_factor": "conviction / 3",
+    "calm_factor": "sqrt(30 / vol_20d_pct), kept between 0.5 and 1.5",
+    "calm_reference_vol_pct": 30.0,
+    "calm_min": 0.5,
+    "calm_max": 1.5,
+    "max_trade_pct": 3.0,
+    "min_trade_pct": 0.5,
+    "max_position_pct": 15.0
+  },
+  "costs_pct": {"US_buy": 0.05, "US_sell": 0.05, "LSE_buy": 0.6, "LSE_sell": 0.1, "CRYPTO_buy": 0.25, "CRYPTO_sell": 0.25},
+  "fills": "next session's official open from the Sheet's HISTORY tab, by code",
+  "rule_changes": "only with Armin's approval"
+}

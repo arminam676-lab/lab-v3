@@ -1,0 +1,31 @@
+ticker,units,start_price_usd,tradeable,note
+IGLN.L,225.061498,71.865,no,no free daily price yet; held at snapshot price
+LLY,8.09444,1424.07,yes,
+AVGO,25.382185,317.18,yes,
+RR.L,339.782465,18.2675,yes,1406.2 GBX x 0.012991
+BP.L,822.324932,7.3594,yes,566.5 GBX x 0.012991
+PFE,161.378088,28.86,yes,
+NVDA,30.394189,138.81,yes,
+ONT.L,1634.972744,2.5948,yes,199.74 GBX x 0.012991
+NVO,93.194625,41.23,yes,
+LGEN.L,968.59689,3.9077,yes,300.8 GBX x 0.012991
+TTWO,16.515958,232.38,yes,
+MU,4.975979,727.08,yes,
+AMD,5.931923,451.14,yes,
+TSM,7.524158,358.41,yes,
+FSG.L,461.706227,5.8135,yes,447.5 GBX x 0.012991
+COHR,8.13542,244.3,yes,
+CACI,2.56184,713.57,yes,
+INTC,26.334687,58.51,yes,
+NBIS,13.138399,101.65,yes,
+BWXT,10.439966,131.03,yes,
+ANT,10.382889,119.1,no,no public quote; held at snapshot price
+TGTX,14.203412,70.48,yes,
+MSFT,2.157588,450.0,yes,
+EMG.L,241.787728,3.8505,yes,296.4 GBX x 0.012991
+AMZN,2.145673,254.52,yes,
+FN,1.431898,323.13,yes,
+ETH,0.309266,1403.747,no,no full daily history in the Sheet yet
+META,0.665148,625.7,yes,
+COPY_SLEEVE,1,14751.77,no,eToro copy-trading sleeve; value updated from eToro later
+CASH,681.41,1.0,no,
