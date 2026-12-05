@@ -53,7 +53,7 @@ jobs:
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
           python -m lab.run_daily --date "$DAY"
-          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:110]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
+          python -c "import csv,sys; [print(f\"{r['engine']:<12}{r['ticker']:<8}{r['status']:<10}{r['raw_score']:>6}{r['prob_beat_spy_20d']:>6}  {r['reason'][:300]}\") for r in csv.DictReader(open(sys.argv[1]))]" "outputs/engine_scores/$DAY.csv"
       - uses: actions/upload-artifact@v4
         with:
           name: engine-scores
