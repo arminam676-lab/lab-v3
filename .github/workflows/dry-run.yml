@@ -1,0 +1,50 @@
+name: dry-run-check
+# Temporary read-only check (5 Dec): engines on merged main for 4 Dec, no Sheet writes.
+on:
+  push:
+    branches: [test/dry-run-20261205]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  dry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/823391588609/locations/global/workloadIdentityPools/github/providers/lab-v3
+          service_account: lab-v3-engine@lab-v3-22303.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets
+      - name: Connections (read-only)
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python -m lab.check_connections
+      - name: Calendar for Monday
+        run: python -m lab.market_calendar --date 2026-12-07
+      - name: Engines for 4 Dec, CSV only (no --sheet)
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          python -m lab.run_daily --date 2026-12-04
+          python -c "import csv,sys,collections; rows=list(csv.DictReader(open(sys.argv[1]))); c=collections.Counter((r['engine'],r['status']) for r in rows); [print(k,v) for k,v in sorted(c.items())]; [print(r['engine'],r['ticker'],r['status'],r['reason'][:160]) for r in rows if r['status'] in ('ERROR',)]" outputs/engine_scores/*/2026-12-04*.csv
+      - name: Health audit (read-only) for 4 Dec and 5 Dec
+        if: always() && steps.google.outcome == 'success'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          python -m lab.health --audit --date 2026-12-04 || true
+          python -m lab.health --audit --date 2026-12-05 || true
