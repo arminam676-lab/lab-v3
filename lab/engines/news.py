@@ -13,21 +13,17 @@ a score with a formula that is the same every day:
   stock news score = sum over its stories from the last 7 days, published before the scoring date
   points = 50 + 8 x score, kept between 0 and 100
 
+A timely complete run receipt is required. Missing or partial runs are explicitly NO_DATA.
 Stocks with no stories get no score (NO_DATA), not a neutral 50. Status RAW: the formula's
 points are not yet a tested probability. Badly filled rows are skipped and counted.
 Research basis: Lopez-Lira & Tang (headline scores by GPT-class models predict next-day returns).
 """
 from __future__ import annotations
 
-import json
-import os
-import urllib.parse
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from lab.engines.base import Engine
-
-SHEET_ID = "1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4"
+from lab.news_receipts import FORM_COLUMNS, completion, form_available, rows_from_grid
 WINDOW_DAYS = 7
 DECAY = 0.7
 DIRECTION = {"GOOD": 1.0, "BAD": -1.0, "NEUTRAL": 0.0}
@@ -39,19 +35,17 @@ EVENT_TYPES = {"EARNINGS", "GUIDANCE", "ANALYST", "M&A", "PRODUCT", "REGULATORY"
                "MANAGEMENT", "MACRO", "OTHER"}
 
 
-def fetch_forms(token: str | None = None) -> list[dict]:
-    token = token or os.environ.get("GOOGLE_ACCESS_TOKEN", "")
-    if not token:
-        raise RuntimeError("no Google login token (GOOGLE_ACCESS_TOKEN)")
-    rng = urllib.parse.quote("NEWS_FORMS!A1:N5000")
-    req = urllib.request.Request(f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}/values/{rng}",
-                                 headers={"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        values = json.load(r).get("values", [])
-    if not values:
-        return []
-    head = [h.strip() for h in values[0]]
-    return [dict(zip(head, list(row) + [""] * (len(head) - len(row)))) for row in values[1:]]
+def fetch_news_data() -> tuple[list[dict], list[dict]]:
+    from lab.health import COLUMNS as LOG_COLUMNS
+    from lab.sheet_writer import SheetsClient
+    client = SheetsClient()
+    # Read receipt first. The agent publishes it only after writing/verifying forms.
+    logs = rows_from_grid(client.get("RUN_LOG_V3!A:G"), LOG_COLUMNS, "RUN_LOG_V3")
+    grid = client.get("NEWS_FORMS!A:N")
+    if len(grid) > 5000:
+        raise RuntimeError("NEWS_FORMS exceeds the supported read limit")
+    forms = rows_from_grid(grid, FORM_COLUMNS, "NEWS_FORMS")
+    return forms, logs
 
 
 def parse_time(s: str) -> datetime | None:
@@ -89,20 +83,54 @@ def story_value(form: dict, cutoff_end: datetime) -> tuple[float | None, str]:
 
 class NewsEngine(Engine):
     name = "news"
-    version = "0.1.0"
+    version = "0.2.0"
 
-    def __init__(self, forms: list[dict] | None = None):
-        self._forms = forms   # tests pass forms in; live runs read the Sheet
+    def __init__(self, forms: list[dict] | None = None, receipts: list[dict] | None = None,
+                 now: datetime | None = None):
+        self._forms, self._receipts, self._now = forms, receipts, now
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:
-        forms = self._forms if self._forms is not None else fetch_forms()
-        cutoff = date.fromisoformat(asof_date) - timedelta(days=1)
-        cutoff_end = datetime.combine(date.fromisoformat(asof_date), datetime.min.time(), timezone.utc)
+        day = date.fromisoformat(asof_date)
+        cutoff = day - timedelta(days=1)
+        cutoff_end = datetime.combine(day, datetime.min.time(), timezone.utc)
         known = {h["ticker"].upper() for h in holdings}
+
+        def unavailable(why):
+            return [self.row(asof_date, h["ticker"], "NO_DATA", data_cutoff=cutoff.isoformat(),
+                             reason=why) for h in holdings]
+
+        snapshot_time = self._now or datetime.now(timezone.utc)
+        if self._forms is None:
+            try:
+                forms, logs = fetch_news_data()
+            except Exception as exc:
+                return unavailable(f"news reader data unavailable: {type(exc).__name__}")
+        else:
+            forms, logs = self._forms, self._receipts or []
+        receipt, why = completion(logs, day, known, snapshot_time)
+        if receipt is None:
+            return unavailable(why)
+        # Count all newly appended rows, including stories published today that
+        # cannot enter today's score. A partial write cannot pass as a complete run.
+        batch = [f for f in forms if f.get("agent_run_id") == receipt["run_id"]]
+        fields = {"direction": DIRECTION, "magnitude": MAGNITUDE, "novelty": NOVELTY,
+                  "already_priced": PRICED, "confidence": CONFIDENCE, "event_type": EVENT_TYPES}
+        if (len(batch) != receipt["rows_added"]
+                or any(not form_available(f, receipt["completed"]) or f.get("ticker") not in known
+                       or any(str(f.get(k, "")).strip().upper() not in allowed for k, allowed in fields.items())
+                       for f in batch)
+                or len({f.get("form_id") for f in batch}) != len(batch)):
+            return unavailable("news reader receipt does not match verified form batch")
+        ids = [f.get("form_id") for f in forms if f.get("form_id")]
+        if len(ids) != len(set(ids)):
+            return unavailable("duplicate news form IDs; review required")
         totals: dict[str, list[float]] = {}
         top: dict[str, tuple[float, str]] = {}
         bad = 0
         for f in forms:
+            if not form_available(f, receipt["completed"]):
+                bad += 1
+                continue
             t = str(f.get("ticker", "")).strip().upper()
             if t not in known:
                 bad += 1 if t else 0
@@ -120,7 +148,7 @@ class NewsEngine(Engine):
             vals = totals.get(t.upper())
             if not vals:
                 rows.append(self.row(asof_date, t, "NO_DATA", data_cutoff=cutoff.isoformat(),
-                                     reason=f"no news forms in the last {WINDOW_DAYS} days"))
+                                     reason=f"news reader completed {len(known)}/{len(known)}; no eligible news forms in the last {WINDOW_DAYS} days"))
                 continue
             s = sum(vals)
             pts = round(min(100.0, max(0.0, 50 + 8 * s)), 1)
