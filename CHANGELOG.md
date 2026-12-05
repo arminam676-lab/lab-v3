@@ -1,5 +1,10 @@
 # Change log
 
+## 2026-12-05 — current-engine evidence (proposed for Armin review)
+- Exclude obsolete, incomplete, mixed-run and invalid-timestamp engine cohorts from current judging and tuning. House evidence requires matching engine cohorts and cards.
+- Version-tag learning IDs so legacy evidence cannot supply votes or house probabilities; prefer original live observations over same-engine/date replays for tuning.
+- Keep all original records, the locked holdout, human-call plan, engine mathematics and schedules unchanged.
+
 ## 2026-12-05 — your calls vs the engines (asked for by Armin)
 - New direction: each weekday before 08:00 Armin calls UP/DOWN per holding in Notion "My morning
   calls" (blind); a Claude task copies them at 08:01 to the new HUMAN_CALLS tab (ON_TIME / LATE /

@@ -4,7 +4,7 @@
 
 1. Adds newly matured 5- and 20-day outcomes to OUTCOMES (measured from the next open).
 2. Writes today's track records (each engine, the house score, PM_A, PM_B, CIO) to ENGINE_TRACK.
-   These judge every live day, including the locked holdout.
+   These judge eligible current-version live forecasts, including the locked holdout.
 3. On Mondays (or with --reweight) writes new engine votes to COMBINER_WEIGHTS; the combiner
    uses the newest row. No evidence yet -> equal votes. Votes and the calibration learn only
    from back-test and live outcomes that matured before the locked holdout (config/holdout.json).
@@ -34,7 +34,8 @@ def house_rows(cards: list[dict], core: bool = False) -> list[dict]:
         v = core_score(c) if core else c.get("house_score")
         out.append({"asof_date": str(c["asof_date"]), "engine": "house", "ticker": c["ticker"],
                     "status": "RAW" if v not in ("", None) else "NO_DATA",
-                    "raw_score": v, "prob_beat_spy_20d": None, "run_id": c.get("run_id")})
+                    "raw_score": v, "prob_beat_spy_20d": None, "run_id": c.get("run_id"),
+                    "created_utc": c.get("created_utc"), "combiner_version": c.get("combiner_version")})
     return out
 
 
@@ -56,10 +57,11 @@ def backtest_house(bt_rows: list[dict], holdings: list[dict], now: str) -> list[
 
 
 def run(day: str, client, history, now: str, reweight: bool) -> dict:
-    """Judging uses every live result. Tuning (calibration, engine votes) uses only results
+    """Judging uses eligible current-version live results. Tuning (calibration, engine votes) uses only results
     that matured before the locked holdout (config/holdout.json), for both sources."""
     from lab.validation import tuning_outcomes, tuning_rows
     holdings = load_holdings()
+    tickers = {h["ticker"] for h in holdings}
     scores = [dict(s, asof_date=str(s["asof_date"])) for s in read_tab(client, "ENGINE_SCORES")]
     cards = read_tab(client, "CARDS")
     bt_rows = [dict(r, asof_date=str(r["asof_date"])) for r in read_tab(client, "BACKTEST_SCORES")]
@@ -75,27 +77,31 @@ def run(day: str, client, history, now: str, reweight: bool) -> dict:
             score_dates[d] = before[-1].strftime("%Y-%m-%d")
     new = outcomes(history, holdings, score_dates, {str(o["outcome_id"]): o for o in stored}, now)
     all_out = list({str(o["outcome_id"]): o for o in stored + new}.values())   # revised rows replace old
-    live = current_scores(scores, house_rows(cards))
+    live = current_scores(scores, house_rows(cards), source="live", tickers=tickers)
     track = engine_track(live, all_out, day, now) + decision_track(decisions, all_out, day, now)
     for row in track:
-        if row["who"] in ("fundamental", "house"):
-            row["note"] += "; accounts-only policy; legacy scores excluded"
+        if row["kind"] == "engine_live":
+            row["note"] += "; current-version cohorts only; legacy/invalid scores excluded"
     # what tuning may learn from: fully matured pre-lock back-test and live outcomes
     safe_out = tuning_outcomes(all_out, spy_days, day)
     safe_live = tuning_rows(live)
-    safe_bt = tuning_rows(current_scores(bt_rows, bt_house))
+    safe_bt = tuning_rows(current_scores(bt_rows, bt_house, source="backtest", tickers=tickers))
+    # Do not count the same engine/date twice when replay and original coexist.
+    live_keys = {(r["asof_date"], r["engine"]) for r in safe_live}
+    safe_bt = [r for r in safe_bt if (r["asof_date"], r["engine"]) not in live_keys]
+    safe_core = tuning_rows(current_scores(scores, house_rows(cards, core=True),
+                                           source="live", tickers=tickers))
     tune_live = engine_track(safe_live, safe_out, day, now)
     tune_bt = engine_track(safe_bt, safe_out, day, now, source="backtest")
     result = {"outcomes": new, "track": track, "weights": None,
-              "calibration": calibrate([r for r in tuning_rows(current_scores(scores, house_rows(cards, core=True)))
-                                        + safe_bt if r["engine"] == "house"], safe_out, day, now)}
+              "calibration": calibrate([r for r in safe_core + safe_bt if r["engine"] == "house"], safe_out, day, now)}
     if result["calibration"]:
         result["calibration"]["calibration_id"] += POLICY_SUFFIX
     if reweight or pd.Timestamp(day).dayofweek == 0 or not current_learning(
             read_tab(client, "COMBINER_WEIGHTS"), "weights_id"):
         result["weights"] = new_weights(tune_live + tune_bt, day, now)
         result["weights"]["weights_id"] += POLICY_SUFFIX
-        result["weights"]["rule"] += "; legacy earnings-based fundamental evidence excluded"
+        result["weights"]["rule"] += "; current-version cohorts only; overlapping replay dates excluded"
     return result
 
 
