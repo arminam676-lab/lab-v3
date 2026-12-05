@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "n_periods": 49,
+  "n_predictions": 3792,
+  "checks": [
+    "all next-open outcomes independently recomputed from source bars",
+    "SciPy Spearman and sklearn AUC match all saved per-period metrics",
+    "paired coverage reconciles to 78 stocks times 49 periods",
+    "all training outcomes mature before decisions",
+    "all test paths disjoint and before holdout",
+    "no duplicate stock-periods and minimum 120 training windows"
+  ]
+}
