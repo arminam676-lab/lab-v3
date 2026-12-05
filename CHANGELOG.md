@@ -1,5 +1,14 @@
 # Change log
 
+## 2026-12-05 — your calls vs the engines (asked for by Armin)
+- New direction: each weekday before 08:00 Armin calls UP/DOWN per holding in Notion "My morning
+  calls" (blind); a Claude task copies them at 08:01 to the new HUMAN_CALLS tab (ON_TIME / LATE /
+  MARKET_CLOSED) and clears Notion. The committee never reads them.
+- New `lab/human_calls.py`, run by the Saturday weekly-report workflow after the report card, writes
+  HUMAN_REPORT: your hit rate vs "always UP", the engines' (house top/bottom half) on the same calls,
+  agree / disagree tables, by confidence, at 5 and 20 days, in separate periods. Judging only:
+  no votes, calibration, orders or forecasts change. HUMAN tabs are not in the dataset export.
+
 ## 2026-12-05 — research integrity (proposed for Armin review)
 - Freeze quant/macro fitting and learning inputs at the approved holdout boundary, including forward labels crossing the start.
 - Preserve the original live engine scores and cards as one batch; separate rerun artifacts; pushes and PRs run tests only.
