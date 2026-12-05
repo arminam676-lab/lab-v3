@@ -1,4 +1,4 @@
-"""Fundamental engine v0.3: a points formula from published, replicated company signals.
+"""Fundamental engine v0.4: a points formula from published, replicated company signals.
 
 Signals (each one is a well-known finding from the finance literature; higher = better):
   gross_profitability  gross profit / total assets              (Novy-Marx 2013)
@@ -13,7 +13,8 @@ How the points work: for each signal, the holdings are ranked against each other
 The weights come from config/fundamental_weights.json, set by lab/research/library_weights.py
 from how well each signal worked in 2006-2025 in two published libraries (Chen-Zimmermann and
 Jensen-Kelly-Pedersen), separately for US and UK stocks. Signals that stopped working get 0.
-Accounts come from SEC EDGAR, using only filings that were public before the scoring date.
+Accounts come from SEC EDGAR, reviewed public issuer reports or Bloomberg, using only
+filings that were public before the scoring date.
 
 Status RAW: the points are real, but nobody has yet tested how points turn into a chance of
 beating the S&P 500. That is done in the back-testing step; until then the probability stays empty.
@@ -123,7 +124,7 @@ def company_signals(facts: dict, cutoff: date) -> tuple[dict[str, float], str, d
 
 
 def signals_from_values(v: dict[str, dict[date, float]], cutoff: date) -> tuple[dict[str, float], str, date | None]:
-    """The five signals from {concept: {year end: value}} (SEC or Bloomberg), using public years only."""
+    """The five signals from {concept: {year end: value}} (SEC, public issuer or Bloomberg), using public years only."""
     years = sorted(set(v["assets"]) & set(v["net_income"]), reverse=True)
     if not years:
         return {}, "no annual accounts filed before this date", None
@@ -180,58 +181,85 @@ def rank_points(signals: dict[str, dict[str, float]],
 
 class FundamentalEngine(Engine):
     name = "fundamental"
-    version = "0.3.0"
+    version = "0.4.0"
 
-    def __init__(self, edgar=None, weights=None, bloomberg=None):
+    def __init__(self, edgar=None, weights=None, bloomberg=None, issuer_accounts=None):
         self.edgar = edgar   # tests pass fakes in
         self.weights = weights
         self.bloomberg = bloomberg                     # {ticker: rows}; None = read data/bloomberg/
+        self.issuer_accounts = issuer_accounts         # None = read reviewed public statements
 
     def score(self, asof_date: str, holdings: list[dict]) -> list[dict]:
         cutoff = date.fromisoformat(asof_date) - timedelta(days=1)
         cutoff_s = cutoff.isoformat()
         if self.edgar is None:
             ua = os.environ.get("SEC_USER_AGENT", "").strip()
-            if not ua:
-                return [self.row(asof_date, h["ticker"], "NO_DATA", reason="SEC_USER_AGENT secret missing")
-                        for h in holdings]
-            self.edgar = EdgarClient(ua)
+            if ua:
+                self.edgar = EdgarClient(ua)
 
-        if self.bloomberg is None:
-            from lab.data.bloomberg import load_accounts
-            self.bloomberg, problems = load_accounts({h["ticker"] for h in holdings})
+        from lab.data.issuer_accounts import load_issuer_accounts, public_values
+        from lab.data.bloomberg import load_accounts, values_from_rows
+
+        known = {h["ticker"] for h in holdings}
+        public = self.issuer_accounts
+        if public is None:
+            public, problems = load_issuer_accounts(known)
+            for p in problems:
+                print(f"issuer accounts check: {p}")
+        bloomberg = self.bloomberg
+        if bloomberg is None:
+            bloomberg, problems = load_accounts(known)
             for p in problems:
                 print(f"bloomberg file check: {p}")
+
         signals: dict[str, dict[str, float]] = {}
         notes: dict[str, str] = {}
         for h in holdings:
             t, sec = h["ticker"], h.get("sec_ticker", "")
-            if not sec:
-                if t not in self.bloomberg:
-                    notes[t] = "not an SEC filer; needs Bloomberg or WRDS accounts"
-                    continue
-                from lab.data.bloomberg import values_from_rows
-                s, why, y0 = signals_from_values(values_from_rows(self.bloomberg[t], cutoff), cutoff)
+            if t == "IGLN.L" or h.get("market") == "CRYPTO" or t == "ETH":
+                notes[t] = "not a company; annual company-account signals do not apply"
+                continue
+
+            # Keep each source's complete set of signals separate. Never combine
+            # years or line items between providers or reporting currencies.
+            s, why, y0 = {}, "not an SEC filer; no verified annual accounts", None
+            source = ""
+            if sec:
+                if self.edgar is None:
+                    why = "SEC_USER_AGENT secret missing"
+                else:
+                    try:
+                        cik = self.edgar.cik(sec)
+                        if cik is None:
+                            why = f"{sec} not found on SEC EDGAR"
+                        else:
+                            s, why, y0 = company_signals(self.edgar.facts(cik), cutoff)
+                            source = "SEC EDGAR"
+                    except Exception as exc:
+                        why = f"EDGAR error: {type(exc).__name__}"
+            elif t in bloomberg:
+                s, why, y0 = signals_from_values(values_from_rows(bloomberg[t], cutoff), cutoff)
+                source = "Bloomberg"
                 if why:
-                    notes[t] = f"Bloomberg: {why}"
-                    continue
-                signals[t] = s
-                notes[t] = f"Bloomberg accounts for year ending {y0}"
-                continue
-            try:
-                cik = self.edgar.cik(sec)
-                if cik is None:
-                    notes[t] = f"{sec} not found on SEC EDGAR"
-                    continue
-                s, why, y0 = company_signals(self.edgar.facts(cik), cutoff)
-            except Exception as exc:
-                notes[t] = f"EDGAR error: {type(exc).__name__}"
-                continue
+                    why = f"Bloomberg: {why}"
+
+            if t in public:
+                ps, pwhy, py = signals_from_values(public_values(public[t], cutoff), cutoff)
+                # Prefer the reviewed original report when equally recent, but
+                # never replace a newer usable source with an older snapshot.
+                if not pwhy and len(ps) >= MIN_SIGNALS and (
+                    why or len(s) < MIN_SIGNALS or y0 is None or py >= y0
+                ):
+                    s, why, y0 = ps, "", py
+                    source = "reviewed public annual accounts"
+                elif why and pwhy:
+                    why += f"; reviewed public accounts: {pwhy}"
+
             if why:
                 notes[t] = why
                 continue
             signals[t] = s
-            notes[t] = f"accounts for year ending {y0}"
+            notes[t] = f"{source} accounts for year ending {y0}" if source != "reviewed public annual accounts" else f"{source} for year ending {y0}"
 
         market_w = self.weights or load_weights()
         per_stock = {h["ticker"]: market_w["UK" if h.get("market") == "LSE" else "US"] for h in holdings}
