@@ -6,18 +6,20 @@ Writes to outputs/backtest/:
     scores.csv       every replayed ENGINE_SCORES row + beat / excess_20d / known_date + prob_wf
     report.csv       one line per engine: rows checked, Brier score, skill, AUC, READY or NOT READY
     reliability.csv  "said 60-80%, really happened X%" tables
+    calibration/<engine>.json  only for READY engines; review, then copy into config/calibration/
 Each engine only sees data up to the day before each replayed day (the engines enforce this).
 The news engine is left out by default: there are no news forms for past days.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-from lab.learning.calibration import reliability, report, walk_forward
+from lab.learning.calibration import build_calibration, reliability, report, walk_forward
 from lab.learning.outcomes import SPY, add_outcomes, usd_closes
 from lab.universe import load_holdings
 
@@ -63,6 +65,19 @@ def evaluate(scores: pd.DataFrame, history, holdings: list[dict]):
     return wf, report(wf), reliability(wf)
 
 
+def save_calibrations(wf: pd.DataFrame, rep: pd.DataFrame, out_dir: Path) -> list[str]:
+    """Write calibration/<engine>.json for each READY engine. Returns the engines saved."""
+    saved = []
+    for line in rep.to_dict("records"):
+        cal = build_calibration(wf, line)
+        if cal is None:
+            continue
+        (out_dir / "calibration").mkdir(parents=True, exist_ok=True)
+        (out_dir / "calibration" / f"{line['engine']}.json").write_text(json.dumps(cal, indent=1))
+        saved.append(line["engine"])
+    return saved
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--start", required=True)
@@ -81,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
     wf.to_csv(OUT_DIR / "scores.csv", index=False)
     rep.to_csv(OUT_DIR / "report.csv", index=False)
     rel.to_csv(OUT_DIR / "reliability.csv", index=False)
+    saved = save_calibrations(wf, rep, OUT_DIR)
     print(rep.to_string(index=False))
+    print(f"calibration files saved for: {', '.join(saved) or 'no engine (none READY)'}")
     return 0
 
 

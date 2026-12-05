@@ -54,6 +54,77 @@ class Calibrator:
             p = self._m.predict_proba(x.reshape(-1, 1) / 100.0)[:, 1]
         return np.round(100.0 * p, 1)
 
+    def to_dict(self) -> dict:
+        """Plain numbers that reproduce predict() exactly (saved in config/calibration/)."""
+        if self.kind == "constant":
+            return {"kind": "constant", "value": self._const}
+        if self.kind == "isotonic":
+            return {"kind": "isotonic", "x": self._m.X_thresholds_.tolist(), "y": self._m.y_thresholds_.tolist()}
+        return {"kind": "logistic", "coef": float(self._m.coef_[0][0]), "intercept": float(self._m.intercept_[0])}
+
+
+def predict_from_dict(d: dict, scores) -> np.ndarray:
+    """Same answers as Calibrator.predict, from the saved numbers (0-100)."""
+    x = np.asarray(scores, dtype=float)
+    if d["kind"] == "constant":
+        p = np.full(len(x), d["value"])
+    elif d["kind"] == "isotonic":
+        p = np.interp(x, d["x"], d["y"])          # flat beyond the ends, like out_of_bounds="clip"
+    elif d["kind"] == "logistic":
+        p = 1.0 / (1.0 + np.exp(-(d["coef"] * x / 100.0 + d["intercept"])))
+    else:
+        raise ValueError(f"unknown calibration kind {d['kind']}")
+    return np.round(100.0 * p, 1)
+
+
+def excess_model(scores, excess) -> dict:
+    """Score -> expected 20-day return vs SPY (a fraction), plus how far real results scatter
+    around it (residual_var). Used by the combine step to weigh each engine's view."""
+    x = np.asarray(scores, dtype=float)
+    y = np.asarray(excess, dtype=float)
+    if len(x) < MIN_TRAIN:
+        raise ValueError(f"need at least {MIN_TRAIN} known results, have {len(x)}")
+    if len(x) >= ISOTONIC_FROM:
+        m = IsotonicRegression(increasing=True, out_of_bounds="clip").fit(x, y)
+        d = {"kind": "isotonic", "x": m.X_thresholds_.tolist(), "y": m.y_thresholds_.tolist()}
+    else:
+        slope, intercept = np.polyfit(x, y, 1)
+        d = {"kind": "linear", "slope": float(slope), "intercept": float(intercept)}
+    resid = y - expected_excess(d, x)
+    d["residual_var"] = float(np.mean(resid ** 2))
+    return d
+
+
+def expected_excess(d: dict, scores) -> np.ndarray:
+    x = np.asarray(scores, dtype=float)
+    if d["kind"] == "isotonic":
+        return np.interp(x, d["x"], d["y"])
+    return d["slope"] * x + d["intercept"]
+
+
+def build_calibration(rows_with_outcomes: pd.DataFrame, report_line: dict) -> dict | None:
+    """The file saved for one READY engine. None unless READY and from one engine version only."""
+    if report_line.get("verdict") != "READY":
+        return None
+    g = rows_with_outcomes[(rows_with_outcomes["engine"] == report_line["engine"])
+                           & rows_with_outcomes["raw_score"].notna() & rows_with_outcomes["beat"].notna()]
+    versions = sorted(g["engine_version"].astype(str).unique())
+    if len(versions) != 1:
+        return None
+    ex = g[g["excess_20d"].notna()]
+    return {
+        "engine": report_line["engine"],
+        "engine_version": versions[0],
+        "rows": int(len(g)),
+        "first_day": str(g["asof_date"].min()),
+        "last_day": str(g["asof_date"].max()),
+        "skill": report_line["skill"],
+        "auc": report_line["auc"],
+        "brier": report_line["brier_engine"],
+        "prob": Calibrator(g["raw_score"], g["beat"]).to_dict(),
+        "excess": excess_model(ex["raw_score"], ex["excess_20d"]),
+    }
+
 
 def walk_forward(rows: pd.DataFrame) -> pd.DataFrame:
     """Add prob_wf (calibrated, 0-100) and base_wf (past hit rate, 0-100) to every row,

@@ -58,3 +58,9 @@ jobs:
         with:
           name: engine-scores
           path: outputs/engine_scores/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined
+          path: outputs/combined/
+          if-no-files-found: ignore

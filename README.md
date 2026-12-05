@@ -16,6 +16,18 @@ Every trading day, four engines look at each holding and answer one question:
 
 All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`).
 
+## After the engines (switched on, but idle until engines prove themselves)
+
+1. **Calibration:** an engine's RAW points become a tested probability (status OK) only when
+   `config/calibration/<engine>.json` exists. The back-test makes that file only for engines it
+   grades READY, and a person reviews and commits it. The folder is empty today, so nothing changes.
+2. **Combine:** `outputs/combined/<date>.csv` gives one blended view per holding (Black-Litterman),
+   only from engines with a calibration file, plus an eToro cost check. Today every row says
+   "no engine has a tested view yet". It never edits ENGINE_SCORES, and if it fails the engine
+   scores are still written.
+
+Details: `lab/learning/README.md`, `lab/toolkit/README.md`, `config/calibration/README.md`.
+
 ## Rules the code enforces
 
 - A score exists only if the engine really computed it. Otherwise the score is empty, never a made-up 50.

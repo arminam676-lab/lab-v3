@@ -23,6 +23,11 @@ Run it on GitHub: **Actions → backtest → Run workflow** (choose start, end a
 Results come back as a download: `report.csv` (the verdicts), `reliability.csv`
 ("said 60-80%, really happened X%") and `scores.csv` (every row).
 
+For each READY engine the back-test also saves `calibration/<engine>.json` in its download.
+Read `report.csv` first. If you agree, copy that file into `config/calibration/` and commit it.
+From then on the daily run uses it (see `config/calibration/README.md`). Nothing happens
+automatically, on purpose.
+
 Caveat: 20-day windows overlap from one replayed day to the next, so 1,000 rows are worth far
 fewer independent results. That's why the bar is set high.
 
@@ -43,4 +48,4 @@ This regresses the lab's daily returns on SPY's and reports:
 - **copying_spy:** True means the lab adds nothing an index fund wouldn't.
 
 Both checks use Joel Lewis's tested maths in `lab/toolkit/joellewis/`.
-Nothing here is wired into the daily run yet.
+These two checks aren't in the daily run yet. They need the CIO's book (weights) first.

@@ -205,3 +205,101 @@ def test_round_trips_and_gate():
     ok, why = worth_trading(UK, expected_gain=0.01)          # needs > 1.4%
     assert not ok and "not worth it" in why
     assert worth_trading(US, expected_gain=0.01)[0]          # needs > 0.2%
+
+
+# ---------- calibration files: save, reload, apply in the daily run ----------
+
+import json  # noqa: E402
+
+from lab.learning.apply import apply_calibrations, load_calibrations  # noqa: E402
+from lab.learning.backtest import save_calibrations  # noqa: E402
+from lab.learning.calibration import build_calibration, excess_model, expected_excess, predict_from_dict  # noqa: E402
+from lab.schema import make_row_id, validate_rows  # noqa: E402
+
+
+@pytest.mark.parametrize("n,kind", [(4000, "isotonic"), (300, "logistic")])
+def test_saved_calibration_gives_exactly_the_same_answers(n, kind):
+    rng = np.random.default_rng(2)
+    s = rng.uniform(0, 100, n)
+    y = (rng.random(n) < s / 100).astype(int)
+    cal = Calibrator(s, y)
+    assert cal.kind == kind
+    grid = np.linspace(-10, 110, 241)
+    assert np.array_equal(predict_from_dict(json.loads(json.dumps(cal.to_dict())), grid), cal.predict(grid))
+
+
+def test_saved_constant_calibration():
+    cal = Calibrator(np.arange(150), np.ones(150))
+    assert np.array_equal(predict_from_dict(cal.to_dict(), [0, 50]), cal.predict([0, 50]))
+
+
+def test_excess_model_learns_the_slope():
+    rng = np.random.default_rng(4)
+    s = rng.uniform(0, 100, 300)
+    ex = 0.0004 * (s - 50) + rng.normal(0, 0.05, 300)        # +1 point = +0.04% expected
+    d = excess_model(s, ex)
+    assert d["kind"] == "linear" and d["slope"] == pytest.approx(0.0004, abs=0.0002)
+    assert d["residual_var"] == pytest.approx(0.05 ** 2, rel=0.25)
+    big = excess_model(np.repeat(s, 2), np.repeat(ex, 2))
+    assert big["kind"] == "isotonic" and np.all(np.diff(expected_excess(big, [10, 50, 90])) >= 0)
+
+
+def _wf_ready(version="0.1.0"):
+    rows = _engine_rows(True, engine="macro")
+    rows["engine_version"] = version
+    rows["excess_20d"] = np.where(rows["beat"] == 1, 0.03, -0.03)
+    return rows
+
+
+def test_build_calibration_only_for_ready_single_version():
+    wf = walk_forward(_wf_ready())
+    rep = report(wf)
+    cal = build_calibration(wf, rep.iloc[0].to_dict())
+    assert cal["engine"] == "macro" and cal["engine_version"] == "0.1.0" and cal["rows"] > 1000
+    assert build_calibration(wf, dict(rep.iloc[0].to_dict(), verdict="NOT READY: x")) is None
+    mixed = wf.copy()
+    mixed.loc[mixed.index[:10], "engine_version"] = "0.0.9"
+    assert build_calibration(mixed, rep.iloc[0].to_dict()) is None
+
+
+def test_backtest_writes_files_only_for_ready_engines(tmp_path):
+    useless = _engine_rows(False, engine="news", seed=9)
+    useless["engine_version"], useless["excess_20d"] = "0.1.0", 0.0
+    wf = walk_forward(pd.concat([_wf_ready(), useless], ignore_index=True))
+    assert save_calibrations(wf, report(wf), tmp_path) == ["macro"]
+    assert [f.name for f in (tmp_path / "calibration").iterdir()] == ["macro.json"]
+
+
+def _row(engine, status, raw, version="0.1.0", ticker="AAA", prob=None):
+    return {"row_id": make_row_id("2026-12-04", engine, ticker), "asof_date": "2026-12-04", "ticker": ticker,
+            "engine": engine, "engine_version": version, "status": status, "raw_score": raw,
+            "prob_beat_spy_20d": prob, "horizon_days": 20, "reason": "points", "data_cutoff": "2026-12-03",
+            "run_id": "r", "created_utc": "t"}
+
+
+def test_apply_only_changes_raw_rows_of_the_same_version(tmp_path):
+    wf = walk_forward(_wf_ready())
+    save_calibrations(wf, report(wf), tmp_path)
+    cals = load_calibrations(tmp_path / "calibration")
+    rows = [_row("macro", "RAW", 80.0), _row("macro", "RAW", 80.0, version="0.2.0", ticker="BBB"),
+            _row("macro", "NO_DATA", None, ticker="CCC"), _row("quant", "OK", 60.0, prob=60.0),
+            _row("news", "RAW", 80.0)]
+    out = apply_calibrations(rows, cals)
+    assert out[0]["status"] == "OK" and 70 < out[0]["prob_beat_spy_20d"] < 90
+    assert out[0]["raw_score"] == 80.0 and "tested probability" in out[0]["reason"]
+    assert out[1:] == rows[1:]                                 # everything else untouched
+    assert rows[0]["status"] == "RAW"                          # input rows are not modified
+    problems = validate_rows(out[:1], ["AAA"], "2026-12-04")
+    assert [p for p in problems if "have no row" not in p] == []  # converted row passes the shared checks
+
+
+def test_no_files_means_nothing_changes(tmp_path):
+    rows = [_row("macro", "RAW", 80.0)]
+    assert apply_calibrations(rows, load_calibrations(tmp_path / "missing")) == rows
+    assert load_calibrations(tmp_path) == {}
+
+
+def test_file_name_must_match_engine(tmp_path):
+    (tmp_path / "macro.json").write_text(json.dumps({"engine": "news"}))
+    with pytest.raises(ValueError):
+        load_calibrations(tmp_path)

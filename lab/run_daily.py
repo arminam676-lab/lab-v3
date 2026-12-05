@@ -14,13 +14,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from lab.engines import ALL_ENGINES
+from lab.learning.apply import CALIB_DIR, apply_calibrations, load_calibrations
 from lab.schema import COLUMNS, validate_rows
 from lab.universe import load_holdings
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "outputs" / "engine_scores"
 
 
-def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = None) -> Path:
+def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = None,
+        calib_dir: Path = CALIB_DIR) -> Path:
     holdings = holdings if holdings is not None else load_holdings()
     tickers = [h["ticker"] for h in holdings]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -34,6 +36,8 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
             engine_rows = [engine.row(asof_date, t, "ERROR", reason=f"{type(exc).__name__}: {exc}"[:200])
                            for t in tickers]
         rows.extend(engine_rows)
+    # RAW points -> tested probability, only for engines with a reviewed back-test file (none yet)
+    rows = apply_calibrations(rows, load_calibrations(calib_dir))
     for r in rows:
         r["run_id"] = run_id
         r["created_utc"] = now
@@ -56,6 +60,15 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     path = run(args.date)
     print(f"wrote {path}")
+    # Combine step: a separate table. ENGINE_SCORES is already safely written, so a problem here
+    # only prints a warning and never blocks or changes the engine scores.
+    try:
+        from lab import combine
+        rows = list(csv.DictReader(open(path, newline="")))
+        cpath = combine.write(combine.combine(args.date, rows, load_holdings(), load_calibrations()), args.date)
+        print(f"wrote {cpath}")
+    except Exception as exc:
+        print(f"WARNING combine step skipped: {type(exc).__name__}: {exc}")
     return 0
 
 
