@@ -1,5 +1,8 @@
 # Change log
 
+## 2026-12-05
+- Toolkit: unchanged copy of 8 finance-maths scripts from JoelLewis/finance_skills (MIT) in `lab/toolkit/joellewis/`: Black-Litterman (combine engine views by confidence), Kelly and risk-based sizing, risk parity, VaR/CVaR and stress tests, EWMA/GARCH volatility, shrinkage covariance, pound/dollar return split, performance scorecard, drawdowns. 19 new tests with hand-worked answers. Not wired into the daily run yet. Known limits listed in `lab/toolkit/README.md`.
+
 ## 2026-12-04
 - Fresh start (the old lab-v2-engine repo was deleted by Armin).
 - Skeleton: four placeholder engines, the shared ENGINE_SCORES format and its checks, a daily runner, tests.
