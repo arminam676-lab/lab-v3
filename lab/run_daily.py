@@ -13,6 +13,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from lab.combiner import CARD_COLUMNS, build_cards
 from lab.engines import ALL_ENGINES
 from lab.schema import COLUMNS, validate_rows
 from lab.universe import load_holdings
@@ -48,10 +49,24 @@ def run(asof_date: str, out_dir: Path = OUT_DIR, holdings: list[dict] | None = N
         w.writeheader()
         for r in rows:
             w.writerow({k: ("" if r[k] is None else r[k]) for k in COLUMNS})
+    history = None
+    try:
+        from lab.data.history import load_history_cached
+        history = load_history_cached() if to_sheet else None
+    except Exception as exc:
+        print(f"risk level skipped: price history unavailable ({type(exc).__name__})")
+    cards = build_cards(rows, holdings, asof_date, run_id, now, history=history)
+    with open(out_dir / f"{asof_date}_cards.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=CARD_COLUMNS)
+        w.writeheader()
+        for c in cards:
+            w.writerow({k: ("" if c[k] is None else c[k]) for k in CARD_COLUMNS})
     if to_sheet:
-        from lab.sheet_writer import write_scores
+        from lab.sheet_writer import write_rows, write_scores
         result = write_scores(rows)
         print(f"ENGINE_SCORES sheet: {result['added']} rows added, {result['updated']} updated, all read back OK")
+        result = write_rows("CARDS", CARD_COLUMNS, cards, "card_id")
+        print(f"CARDS sheet: {result['added']} rows added, {result['updated']} updated, all read back OK")
     return path
 
 

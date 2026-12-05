@@ -14,7 +14,7 @@ Every trading day, four engines look at each holding and answer one question:
 | macro | market mood (VIX regimes) and how each stock behaves in it; FRED | v0.1 rough (points) |
 | news | news stories: ChatGPT fills a fixed form, a formula scores it | v0.1 rough (points) |
 
-All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`).
+All four write to one table, ENGINE_SCORES (columns in `lab/schema.py`). The combiner (`lab/combiner.py`) then makes one card per stock in the CARDS tab.
 
 ## Rules the code enforces
 

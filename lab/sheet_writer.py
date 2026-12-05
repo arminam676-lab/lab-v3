@@ -17,7 +17,10 @@ from lab.schema import COLUMNS
 
 SHEET_ID = "1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4"
 TAB = "ENGINE_SCORES"
-LAST_COL = chr(ord("A") + len(COLUMNS) - 1)
+
+
+def _col(n: int) -> str:
+    return chr(ord("A") + n - 1)
 
 
 class SheetsClient:
@@ -57,36 +60,41 @@ def _same(a, b) -> bool:
 
 
 def write_scores(rows: list[dict], client=None) -> dict:
+    return write_rows(TAB, COLUMNS, rows, "row_id", client)
+
+
+def write_rows(tab: str, columns: list[str], rows: list[dict], id_key: str, client=None) -> dict:
     client = client or SheetsClient()
-    header = client.get(f"{TAB}!A1:{LAST_COL}1")
-    if not header or [str(h).strip() for h in header[0]] != COLUMNS:
-        raise RuntimeError(f"{TAB} header does not match the shared format; nothing written")
-    col_a = client.get(f"{TAB}!A2:A")
+    last_col = _col(len(columns))
+    header = client.get(f"{tab}!A1:{last_col}1")
+    if not header or [str(h).strip() for h in header[0]] != columns:
+        raise RuntimeError(f"{tab} header does not match the shared format; nothing written")
+    col_a = client.get(f"{tab}!A2:A")
     existing = {str(r[0]): i + 2 for i, r in enumerate(col_a) if r and str(r[0]).strip()}
     last = 1 + len(col_a)
     updates, new = [], []
     for r in rows:
-        values = [[_cell(r[c]) for c in COLUMNS]]
-        if r["row_id"] in existing:
-            n = existing[r["row_id"]]
-            updates.append((f"{TAB}!A{n}:{LAST_COL}{n}", values))
+        values = [[_cell(r[c]) for c in columns]]
+        if r[id_key] in existing:
+            n = existing[r[id_key]]
+            updates.append((f"{tab}!A{n}:{last_col}{n}", values))
         else:
             new.append(values[0])
     if new:
         start = last + 1
-        updates.append((f"{TAB}!A{start}:{LAST_COL}{start + len(new) - 1}", new))
+        updates.append((f"{tab}!A{start}:{last_col}{start + len(new) - 1}", new))
     client.put_many(updates)
 
     # read back and compare every row
-    back = client.get(f"{TAB}!A2:{LAST_COL}")
+    back = client.get(f"{tab}!A2:{last_col}")
     by_id = {str(b[0]): b for b in back if b}
     bad = []
     for r in rows:
-        got = by_id.get(r["row_id"])
-        want = [_cell(r[c]) for c in COLUMNS]
-        got = (list(got) + [""] * len(COLUMNS))[:len(COLUMNS)] if got else None
+        got = by_id.get(r[id_key])
+        want = [_cell(r[c]) for c in columns]
+        got = (list(got) + [""] * len(columns))[:len(columns)] if got else None
         if got is None or not all(_same(g, w) for g, w in zip(got, want)):
-            bad.append(r["row_id"])
+            bad.append(r[id_key])
     if bad:
-        raise RuntimeError(f"read-back mismatch for {len(bad)} rows, e.g. {bad[:3]}")
+        raise RuntimeError(f"{tab}: read-back mismatch for {len(bad)} rows, e.g. {bad[:3]}")
     return {"updated": len(rows) - len(new), "added": len(new)}
