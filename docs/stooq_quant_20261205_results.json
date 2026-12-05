@@ -1,0 +1,354 @@
+{
+  "model_sha256": "cc70b8536b82afcf6400b11c2b85d5eab3e89b73bc190cbebbdf517d33ec670d",
+  "archive_sha256": "5edb66e4fa5b3049af377f447515dd9823623b14300fc0e55880abf41312326c",
+  "requirements_sha256": "54c05a3abe08d572edf452933927b58380879dabc9918f1f40d1f985c2d8dd08",
+  "training_script_sha256": "bc83328a62f469e2449ef51bf01c3aea7e119f2018e4f3fa5d2b6c8c76b9e244",
+  "python": "3.11.9",
+  "lightgbm": "4.7.0",
+  "params": {
+    "objective": "binary",
+    "learning_rate": 0.05,
+    "num_leaves": 15,
+    "min_data_in_leaf": 50,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "seed": 7,
+    "deterministic": true,
+    "verbose": -1,
+    "num_threads": 2,
+    "force_col_wise": true
+  },
+  "rounds": 100,
+  "price_start": "2016-01-04",
+  "price_end": "2026-12-04",
+  "stocks_requested": 78,
+  "stocks_with_training_rows": 78,
+  "final_training_rows": 205889,
+  "final_last_feature_date": "2026-11-05",
+  "final_last_outcome_date": "2026-12-04",
+  "unseen": {
+    "auc": 0.4982240461914582,
+    "brier": 0.2516875061897275,
+    "n_rows": 73222,
+    "positive_rate": 0.47745213187293434,
+    "mean_fold_auc": 0.50320408856528,
+    "placebos_pooled": [
+      {
+        "shift": 1,
+        "auc": 0.49785083292987087,
+        "brier": 0.251552816067586,
+        "n_rows": 73222,
+        "positive_rate": 0.47850372838764305
+      },
+      {
+        "shift": 2,
+        "auc": 0.497930147746875,
+        "brier": 0.2515003313252237,
+        "n_rows": 73222,
+        "positive_rate": 0.4798011526590369
+      },
+      {
+        "shift": 3,
+        "auc": 0.49598118325282675,
+        "brier": 0.25133661037742927,
+        "n_rows": 73222,
+        "positive_rate": 0.47876321324192184
+      }
+    ],
+    "coin_flip_brier": 0.25,
+    "training_base_rate_brier": 0.2505938899836895
+  },
+  "folds": [
+    {
+      "train_end_feature_date": "2022-11-23",
+      "train_end_outcome_date": "2022-12-22",
+      "test_first_feature_date": "2023-01-03",
+      "test_last_feature_date": "2023-12-29",
+      "test_last_outcome_date": "2024-01-30",
+      "gap_sessions": 25,
+      "train_rows": 129206,
+      "test_sessions": 250,
+      "full_nonoverlapping_20_session_periods": 12,
+      "repo_approximate_blocks": 13,
+      "auc": 0.5156194852874291,
+      "brier": 0.25176574337293206,
+      "n_rows": 18500,
+      "positive_rate": 0.44832432432432434,
+      "placebos": [
+        {
+          "shift": 1,
+          "auc": 0.5116884969891099,
+          "brier": 0.2523904064423137,
+          "n_rows": 18500,
+          "positive_rate": 0.4505945945945946
+        },
+        {
+          "shift": 2,
+          "auc": 0.48732248698377717,
+          "brier": 0.2532109473936431,
+          "n_rows": 18500,
+          "positive_rate": 0.4547027027027027
+        },
+        {
+          "shift": 3,
+          "auc": 0.5162987564669679,
+          "brier": 0.2517614814575687,
+          "n_rows": 18500,
+          "positive_rate": 0.4531891891891892
+        }
+      ]
+    },
+    {
+      "train_end_feature_date": "2023-11-22",
+      "train_end_outcome_date": "2023-12-21",
+      "test_first_feature_date": "2024-01-02",
+      "test_last_feature_date": "2024-12-31",
+      "test_last_outcome_date": "2025-01-31",
+      "gap_sessions": 25,
+      "train_rows": 148456,
+      "test_sessions": 252,
+      "full_nonoverlapping_20_session_periods": 12,
+      "repo_approximate_blocks": 14,
+      "auc": 0.4888395455981904,
+      "brier": 0.2528887291368755,
+      "n_rows": 18648,
+      "positive_rate": 0.4605855855855856,
+      "placebos": [
+        {
+          "shift": 1,
+          "auc": 0.5050846484025814,
+          "brier": 0.2511441082021576,
+          "n_rows": 18648,
+          "positive_rate": 0.46197983697983697
+        },
+        {
+          "shift": 2,
+          "auc": 0.5135794846797854,
+          "brier": 0.25132986300924853,
+          "n_rows": 18648,
+          "positive_rate": 0.4632668382668383
+        },
+        {
+          "shift": 3,
+          "auc": 0.49281409385517433,
+          "brier": 0.2519485039334249,
+          "n_rows": 18648,
+          "positive_rate": 0.46063921063921065
+        }
+      ]
+    },
+    {
+      "train_end_feature_date": "2024-11-22",
+      "train_end_outcome_date": "2024-12-23",
+      "test_first_feature_date": "2025-01-02",
+      "test_last_feature_date": "2025-12-31",
+      "test_last_outcome_date": "2026-01-30",
+      "gap_sessions": 25,
+      "train_rows": 167860,
+      "test_sessions": 250,
+      "full_nonoverlapping_20_session_periods": 12,
+      "repo_approximate_blocks": 14,
+      "auc": 0.5099768617700322,
+      "brier": 0.2507092911086995,
+      "n_rows": 19460,
+      "positive_rate": 0.5006166495375128,
+      "placebos": [
+        {
+          "shift": 1,
+          "auc": 0.5005397926761361,
+          "brier": 0.2514568332209776,
+          "n_rows": 19460,
+          "positive_rate": 0.5010791366906475
+        },
+        {
+          "shift": 2,
+          "auc": 0.498542699409557,
+          "brier": 0.25110207225090353,
+          "n_rows": 19460,
+          "positive_rate": 0.5008221993833505
+        },
+        {
+          "shift": 3,
+          "auc": 0.4856345411240428,
+          "brier": 0.25137788394541416,
+          "n_rows": 19460,
+          "positive_rate": 0.5008735868448099
+        }
+      ]
+    },
+    {
+      "train_end_feature_date": "2025-11-24",
+      "train_end_outcome_date": "2025-12-23",
+      "test_first_feature_date": "2026-01-02",
+      "test_last_feature_date": "2026-11-05",
+      "test_last_outcome_date": "2026-12-04",
+      "gap_sessions": 25,
+      "train_rows": 187325,
+      "test_sessions": 213,
+      "full_nonoverlapping_20_session_periods": 10,
+      "repo_approximate_blocks": 12,
+      "auc": 0.49838046160546845,
+      "brier": 0.2513978873182401,
+      "n_rows": 16614,
+      "positive_rate": 0.5016853256289876,
+      "placebos": [
+        {
+          "shift": 1,
+          "auc": 0.4951919822582168,
+          "brier": 0.25119131303021053,
+          "n_rows": 16614,
+          "positive_rate": 0.5016853256289876
+        },
+        {
+          "shift": 2,
+          "auc": 0.5095655104997844,
+          "brier": 0.2502533479062285,
+          "n_rows": 16614,
+          "positive_rate": 0.5016853256289876
+        },
+        {
+          "shift": 3,
+          "auc": 0.5117036962217413,
+          "brier": 0.25012835892397034,
+          "n_rows": 16614,
+          "positive_rate": 0.5016853256289876
+        }
+      ]
+    }
+  ],
+  "placebo_mean_fold_auc": 0.5023305157972395,
+  "placebo_alert": false,
+  "independent_20_session_periods": 49,
+  "independent_forecast_dates": [
+    "2023-01-03",
+    "2023-02-01",
+    "2023-03-02",
+    "2023-03-30",
+    "2023-04-28",
+    "2023-05-26",
+    "2023-06-27",
+    "2023-07-26",
+    "2023-08-23",
+    "2023-09-21",
+    "2023-10-19",
+    "2023-11-16",
+    "2023-12-15",
+    "2024-01-17",
+    "2024-02-14",
+    "2024-03-14",
+    "2024-04-12",
+    "2024-05-10",
+    "2024-06-10",
+    "2024-07-10",
+    "2024-08-07",
+    "2024-09-05",
+    "2024-10-03",
+    "2024-10-31",
+    "2024-11-29",
+    "2024-12-30",
+    "2025-01-30",
+    "2025-02-28",
+    "2025-03-28",
+    "2025-04-28",
+    "2025-05-27",
+    "2025-06-25",
+    "2025-07-24",
+    "2025-08-21",
+    "2025-09-19",
+    "2025-10-17",
+    "2025-11-14",
+    "2025-12-15",
+    "2026-01-14",
+    "2026-02-12",
+    "2026-03-13",
+    "2026-04-13",
+    "2026-05-11",
+    "2026-06-09",
+    "2026-07-09",
+    "2026-08-06",
+    "2026-09-03",
+    "2026-10-02",
+    "2026-10-30"
+  ],
+  "independent_results": {
+    "auc": 0.4987591757215915,
+    "brier": 0.25161177051119527,
+    "n_rows": 3718,
+    "positive_rate": 0.478214093598709,
+    "placebos": [
+      {
+        "shift": 1,
+        "auc": 0.5020924928810604,
+        "brier": 0.2512353720394261,
+        "n_rows": 3718,
+        "positive_rate": 0.47928994082840237
+      },
+      {
+        "shift": 2,
+        "auc": 0.4959445340474524,
+        "brier": 0.2513071417500028,
+        "n_rows": 3718,
+        "positive_rate": 0.4800968262506724
+      },
+      {
+        "shift": 3,
+        "auc": 0.5014790725367319,
+        "brier": 0.25133209692884645,
+        "n_rows": 3718,
+        "positive_rate": 0.479020979020979
+      }
+    ]
+  },
+  "delisted_probes_present": {
+    "LEH": {
+      "present": false
+    },
+    "ENRNQ": {
+      "present": false
+    },
+    "SIVBQ": {
+      "present": false
+    },
+    "FRCB": {
+      "present": false
+    },
+    "ATVI": {
+      "present": false
+    },
+    "TWTR": {
+      "present": false
+    }
+  },
+  "data_policy": {
+    "source": "https://stooq.com/db/d/?b=d_us_txt",
+    "terms": "https://stooq.com/db/h/",
+    "permission": "Personal use only; commercial use prohibited",
+    "filling": "None. Missing and zero-volume bars stay missing",
+    "adjustments": "Provider snapshot consumed as supplied; no extra adjustment or fabricated factors",
+    "adjustment_factor_history": "Not supplied; dividend methodology and point-in-time vintages unverified",
+    "benchmark": "SPY ETF OHLCV, not the cash S&P 500 index"
+  },
+  "limitations": [
+    "Today's convenience universe: survivorship and selection bias remain",
+    "Delisted probes are a coverage audit, not a complete historical constituent universe",
+    "Provider-adjusted snapshot; adjustment factors and point-in-time vintages not supplied",
+    "HLC3 is the existing engine's VWAP proxy",
+    "Overlapping daily outcomes and correlated stocks are not independent observations",
+    "Raw LightGBM output is not a calibrated probability",
+    "Historical results do not approve deployment"
+  ],
+  "cost_gbp": 0,
+  "elapsed_seconds": 189.4894290000011,
+  "fresh_process_reload_verified": true,
+  "reloaded_score": {
+    "ticker": "MSFT",
+    "asof_date": "2026-12-05",
+    "data_cutoff": "2026-12-04",
+    "raw_model_score": 0.5073722090399033,
+    "score_0_100": 50.7372,
+    "model_sha256": "cc70b8536b82afcf6400b11c2b85d5eab3e89b73bc190cbebbdf517d33ec670d",
+    "interpretation": "Uncalibrated research model output; not a proven probability"
+  }
+}

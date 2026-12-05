@@ -36,3 +36,7 @@ python -m lab.run_daily --date 2026-12-04
 ```
 
 Changes are logged in `CHANGELOG.md`.
+
+Offline saved-model research on personal-use Stooq data is documented in
+[`docs/STOOQ_QUANT.md`](docs/STOOQ_QUANT.md); run evidence is in
+[`docs/TECHNICIAN_LOG.md`](docs/TECHNICIAN_LOG.md). It does not enable daily use.
