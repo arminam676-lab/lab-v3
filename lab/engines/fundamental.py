@@ -39,7 +39,7 @@ def load_weights(path: Path = WEIGHTS_FILE) -> dict[str, dict[str, float]]:
     return json.loads(path.read_text())["weights"]
 MAX_ACCOUNTS_AGE_DAYS = 550   # latest annual accounts older than ~18 months -> no score
 SURPRISE_WINDOW_DAYS = 90
-AV_MAX_CALLS = 20             # stay under Alpha Vantage's 25 a day
+AV_MAX_CALLS = 15             # stay under Alpha Vantage's 25 a day (6 more go to splits/dividends)
 AV_REFRESH_DAYS = 7
 MIN_SIGNALS = 3
 

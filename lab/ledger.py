@@ -100,20 +100,30 @@ def apply_fills(orders: list[dict], history: dict[str, pd.DataFrame], holdings: 
     return changed
 
 
-def book_state(book: str, start: dict[str, dict], orders: list[dict]) -> tuple[dict[str, float], float]:
-    """(units per ticker, cash) for one book after all its FILLED orders."""
+def book_state(book: str, start: dict[str, dict], orders: list[dict], corp: list[dict] | None = None,
+               upto: str | None = None) -> tuple[dict[str, float], float]:
+    """(units per ticker, cash) for one book: start units, then in date order its FILLED orders,
+    splits (units x factor) and cash dividends (units held the day before x amount in USD)."""
     units = {t: v["units"] for t, v in start.items() if t not in ("CASH",)}
     cash = start["CASH"]["units"] if "CASH" in start else 0.0
-    if book == "HOLD":
-        return units, cash
-    for o in orders:
-        if o["book"] != book or o["status"] != "FILLED":
-            continue
-        u, p, cost = float(o["units"]), float(o["fill_price_usd"]), float(o["est_cost_usd"] or 0)
-        units[o["ticker"]] = units.get(o["ticker"], 0.0) + u
-        cash -= u * p + cost
+    events = []
+    for e in corp or []:
+        if upto is None or str(e["date"]) <= upto:
+            events.append((str(e["date"]), 0, e))            # corporate actions before that day's trades
+    if book != "HOLD":
+        for o in orders:
+            if o["book"] == book and o["status"] == "FILLED":
+                events.append((str(o.get("fill_date") or ""), 1, o))
+    for _, kind, x in sorted(events, key=lambda z: (z[0], z[1])):
+        if kind == 1:
+            u, p, cost = float(x["units"]), float(x["fill_price_usd"]), float(x["est_cost_usd"] or 0)
+            units[x["ticker"]] = units.get(x["ticker"], 0.0) + u
+            cash -= u * p + cost
+        elif x["kind"] == "SPLIT" and x.get("factor") and x["ticker"] in units:
+            units[x["ticker"]] *= float(x["factor"])
+        elif x["kind"] == "DIVIDEND" and x.get("amount_usd") not in (None, "") and units.get(x["ticker"], 0) > 0:
+            cash += units[x["ticker"]] * float(x["amount_usd"])
     return units, cash
-
 
 COMPLETE = "_COMPLETE"   # marker row the brief task writes last; a day without it is ignored
 
@@ -144,8 +154,11 @@ def snapshot_prices(snapshots: list[dict], upto: pd.Timestamp) -> dict[str, floa
     return {k: v[1] for k, v in out.items()}
 
 
-def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now: str) -> list[dict]:
-    """Every change in Armin's eToro units between snapshots = one FILLED YOU order at eToro's price."""
+def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now: str,
+                              corp: list[dict] | None = None) -> list[dict]:
+    """Every change in Armin's eToro units between snapshots = one FILLED YOU order at eToro's price.
+    Splits between two snapshots are applied to the earlier units first, so they are not trades."""
+    splits = [e for e in (corp or []) if e["kind"] == "SPLIT" and e.get("factor")]
     by_day: dict[str, dict[str, tuple[float, float]]] = {}
     for r in complete_snapshots(snapshots):
         if r["symbol"] in ("CASH", "COPY_SLEEVE"):
@@ -153,8 +166,13 @@ def you_orders_from_snapshots(snapshots: list[dict], start: dict[str, dict], now
         u = float(r["units"] or 0)
         by_day.setdefault(str(r["date"]), {})[r["symbol"]] = (u, float(r["value_usd"] or 0) / u if u else 0.0)
     prev = {t: (v["units"], v["start_price"]) for t, v in start.items() if t not in ("CASH", "COPY_SLEEVE")}
-    out = []
+    out, prev_day = [], START_DATE
     for day in sorted(by_day):
+        for e in splits:
+            if prev_day < str(e["date"]) <= day and e["ticker"] in prev:
+                u, p = prev[e["ticker"]]
+                prev[e["ticker"]] = (u * float(e["factor"]), p / float(e["factor"]) if p else p)
+        prev_day = day
         now_pos = by_day[day]
         for sym in sorted(set(prev) | set(now_pos)):
             u0, p0 = prev.get(sym, (0.0, 0.0))

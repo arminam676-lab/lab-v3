@@ -42,6 +42,13 @@ def _orders(client) -> list[dict]:
     return rows
 
 
+def _corp(client) -> list[dict]:
+    rows = read_tab(client, "CORP_ACTIONS")
+    for r in rows:
+        r["date"] = str(r["date"])
+    return rows
+
+
 def do_orders(day: str, client, history, now: str) -> list[dict]:
     rules = load_rules()
     holdings = {h["ticker"]: h for h in load_holdings()}
@@ -57,29 +64,33 @@ def do_orders(day: str, client, history, now: str) -> list[dict]:
     markets = {t: h.get("market", "US") for t, h in holdings.items()}
     new = []
     snap = snapshot_prices(read_tab(client, "ETORO_SNAPSHOT"), upto)
+    corp = _corp(client)
     for book, decisions in (("COMMITTEE", cio), ("ENGINES_ONLY", engines_only_decisions(cards))):
         if book in done_books or not decisions:
             continue
-        units, cash = book_state(book, start, existing)
+        units, cash = book_state(book, start, existing, corp, day)
         nav, weights, _, _ = value_book(units, cash, start, history, holdings, upto, snap)
         new += make_orders(decisions, by_ticker, weights, nav, cash, markets, tradeable, day, now, book, rules)
     return new
 
 
-def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[dict]]:
+def do_fills_nav(day: str, client, history, now: str, corp: list[dict] | None = None
+                 ) -> tuple[list[dict], list[dict]]:
     holdings = {h["ticker"]: h for h in load_holdings()}
     start = load_start()
+    corp = corp if corp is not None else _corp(client)
     upto = pd.Timestamp(day) - pd.Timedelta(days=1)
     snapshots = [s for s in read_tab(client, "ETORO_SNAPSHOT") if pd.Timestamp(str(s["date"])) <= upto]
     snap = snapshot_prices(snapshots, upto)
     orders = [o for o in _orders(client) if o["book"] != "YOU"]
-    you = you_orders_from_snapshots(snapshots, start, now)
+    you = you_orders_from_snapshots(snapshots, start, now, corp)
     orders += you
-    positions = {b: book_state(b, start, orders)[0] for b in BOOKS}
+    upto_s = upto.strftime("%Y-%m-%d")
+    positions = {b: book_state(b, start, orders, corp, upto_s)[0] for b in BOOKS}
     filled = apply_fills(orders, history, holdings, positions) + you
     navs, hold_nav = [], None
     for book in BOOKS:
-        units, cash = book_state(book, start, orders)
+        units, cash = book_state(book, start, orders, corp, upto_s)
         nav, weights, stale, price_date = value_book(units, cash, start, history, holdings, upto, snap)
         start_nav, _, _, _ = value_book(*book_state("HOLD", start, []), start, history, holdings,
                                         pd.Timestamp("2026-12-04"))
@@ -100,16 +111,44 @@ def do_fills_nav(day: str, client, history, now: str) -> tuple[list[dict], list[
         c1 = spy["close"].loc[:upto]
         if len(c0) and len(c1):
             start_nav = navs[0]["nav_usd"] / (1 + navs[0]["return_since_start_pct"] / 100)
-            nav = start_nav * float(c1.iloc[-1]) / float(c0.iloc[-1])
+            shares = start_nav / float(c0.iloc[-1])
+            for e in sorted((e for e in corp if e["ticker"] == "SPY" and e["kind"] == "DIVIDEND"
+                             and e.get("amount_usd") not in (None, "") and e["date"] <= upto_s), key=lambda e: e["date"]):
+                px = spy["close"].loc[:pd.Timestamp(e["date"])]
+                if len(px):
+                    shares *= 1 + float(e["amount_usd"]) / float(px.iloc[-1])   # dividend reinvested
+            nav = shares * float(c1.iloc[-1])
             navs.append({"nav_id": f"{day}|SPY_BENCHMARK", "date": day, "book": "SPY_BENCHMARK",
                          "nav_usd": round(nav, 2), "cash_usd": 0.0, "vs_hold_usd": None,
                          "return_since_start_pct": round(100 * (nav / start_nav - 1), 3), "positions": 1,
                          "priced_at_start_price": "", "price_date": c1.index[-1].strftime("%Y-%m-%d"),
-                         "note": "starting money in the S&P 500 (SPY price, dividends not included)",
+                         "note": "starting money in the S&P 500 (SPY, dividends reinvested)",
                          "run_id": f"BOOKS-{now}", "created_utc": now})
     for n in navs:
         n["vs_hold_usd"] = round(n["nav_usd"] - hold_nav, 2)
     return filled, navs
+
+
+def refresh_corp(client, history, now: str) -> list[dict]:
+    """Fetch splits/dividends (Alpha Vantage, cached, <= 6 calls) and store new ones in CORP_ACTIONS."""
+    import os
+    from datetime import date
+
+    from lab.corporate import CORP_COLUMNS, AVCorporate, raw_events, resolve
+    from lab.sheet_writer import write_rows
+    holdings = load_holdings()
+    try:
+        events = raw_events(AVCorporate(os.environ.get("ALPHAVANTAGE_API_KEY", "")), holdings, date.today())
+        rows = resolve(events, {h["ticker"]: h for h in holdings}, history, now)
+    except Exception as exc:
+        print(f"corporate actions: fetch failed ({type(exc).__name__}); using stored ones")
+        rows = []
+    stored = {r["event_id"] for r in _corp(client)}
+    new = [r for r in rows if r["event_id"] not in stored]
+    if new:
+        write_rows("CORP_ACTIONS", CORP_COLUMNS, new, "event_id", client)
+    print(f"corporate actions: {len(new)} new")
+    return _corp(client) if new else _corp(client)
 
 
 def main(argv=None) -> int:
@@ -132,7 +171,8 @@ def main(argv=None) -> int:
         if not rows:
             print("no new orders (no CIO actions today, or already done)")
     else:
-        filled, navs = do_fills_nav(a.date, client, history, now)
+        corp = refresh_corp(client, history, now)
+        filled, navs = do_fills_nav(a.date, client, history, now, corp)
         if filled:
             write_rows(ORDER_TAB, ORDER_COLUMNS, filled, "order_id", client)
         print(f"fills posted: {len(filled)}")
