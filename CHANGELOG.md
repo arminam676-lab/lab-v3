@@ -1,5 +1,18 @@
 # Change log
 
+## 2026-12-06 — your morning calls v2: one question, five options (asked for by Armin)
+- One question every morning: "Over the next week, better or worse than my other holdings?" One tap per
+  stock: Strong UP · UP · No call · DOWN · Strong DOWN (replaces UP/DOWN + Sure 1–3 + Why). Strong =
+  one of the morning's top 3; more than 3 = judged as normal. No call = a pass, counted as coverage.
+- "Right" now means beating (UP) or lagging (DOWN) the average holding, matching the question; 5 days
+  is the headline, 20 days extra. Mood and free-text reasons left out on purpose.
+- Written down before any result: config/human_calls_prereg.json. The Decision Engine rule ("follow the
+  engines only when I agree, else sit out") is scored as decision_filter (Dec–Mar, look only) and
+  decision_filter_fresh (1 Apr–30 Jun 2027, the only result that can pass: 12+ separate weeks, 95%,
+  still ahead without its best 2 weeks; then must also beat ENGINES_ONLY after costs as a paper book).
+- New groups you_strong / you_normal replace you_sure_1/2/3. Judging only: no engine, vote, order or
+  committee change.
+
 ## 2026-12-05 — weekly post-mortems (proposed for Armin review)
 - Reuse the Saturday workflow to calculate descriptive rank reversals and CIO misses, reference the original score/card/decision and exact outcome IDs, and record one bounded diagnostic receipt in RUN_LOG_V3. Missing or shortened windows are not mistakes.
 - The weekly review instructions explain these cases without causal claims or holdout tuning. No new schedule, Sheet tab, trade or engine inputs.

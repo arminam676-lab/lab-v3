@@ -257,26 +257,30 @@ Judging only: nothing here changes votes or the calibration. Live rows include t
 | note | plain-words reason for the verdict |
 | created_utc | when written |
 
-### HUMAN_CALLS (Claude task "copy my morning calls", Mon–Fri 08:01 London) — Armin's own calls
-Armin taps UP/DOWN per holding in Notion "My morning calls" before 08:00, without looking at the lab.
+### HUMAN_CALLS (copier task "copy my morning calls", Mon–Fri after 08:00 London) — Armin's own calls
+From 7 Dec 2026 (v2): before 08:00, without looking at the lab, Armin answers one question per holding
+in Notion "My morning calls": **"Over the next week, better or worse than my other holdings?"** One tap:
+Strong UP · UP · No call · DOWN · Strong DOWN. Strong = one of his top 3 calls this morning (max 3).
 The task copies them here and clears Notion. Never read by the committee. Not in the dataset export.
+Rule written before any result: config/human_calls_prereg.json.
 
 | Column | Meaning |
 |---|---|
 | call_id | `date\|ticker` |
 | date | the London date of the call |
 | ticker | as in config/holdings.csv |
-| call | UP (price higher in 20 trading days) or DOWN |
-| confidence | 1, 2 or 3 (blank = not given) |
-| reason | Armin's optional one line |
+| call | UP (better than the average holding over the next 5 trading days), DOWN (worse), or NO_CALL (looked and passed; never judged, counted as coverage). Blank Notion rows are not copied. |
+| confidence | STRONG (one of the morning's top 3) or NORMAL; blank for NO_CALL. More than 3 STRONG in a morning = that morning's strong calls judged as normal |
+| reason | not used from v2 (kept blank) |
 | notion_edited_utc | Notion's last-edited time of the row: proves the call was made before 08:00 |
 | status | ON_TIME (today, before 08:00 London), LATE (anything else: kept, never judged), MARKET_CLOSED |
-| horizon_days | 20 (also judged at 5) |
+| horizon_days | 5 (the headline; also judged at 20) |
 | created_utc | when copied |
 
 ### HUMAN_REPORT (code, Saturdays after ENGINE_REPORT) — your calls vs the engines and the AI committee
-Judging only. A call is right when the stock's own price moved its way (OUTCOMES stock_return_pct,
-from the next open). The engines' call = house score top half UP / bottom half DOWN that day, on the
+Judging only. A call is right when the stock did better (UP) or worse (DOWN) than the average of all lab
+holdings over the same window (OUTCOMES stock_return_pct, from the next open); level = nobody. 5 days
+is the headline, 20 days extra. Rows come out 5-day first. The engines' call = house score top half UP / bottom half DOWN that day, on the
 same stocks and days Armin called. Evidence counted in separate 5- or 20-day periods; verdict needs 6+.
 **Fair test:** the engines' score is a ranking, and in a rising market even their bottom half mostly
 goes up, so hit rates are not a fair contest. Verdicts for you / engines / you_vs_engines / agree use
@@ -286,10 +290,10 @@ committee's own question, beating the S&P 500 (your UP = beat), where the CIO to
 | Column | Meaning |
 |---|---|
 | report_id | `date\|group\|horizon` |
-| group | you_vs_engines (headline) · you · engines_same_calls · agree · disagree · you_vs_committee · you_sure_1/2/3 |
+| group | you_vs_engines (headline) · you · engines_same_calls · agree · disagree · decision_filter (the written-down rule: follow the engines only when you agree, sit out otherwise; vs engines alone; look only) · decision_filter_fresh (the same, only 1 Apr–30 Jun 2027 dates: the only result that can pass, needs 12+ weeks at 5 days) · you_strong · you_normal · you_vs_committee |
 | n_calls / n_periods | judged calls / separate periods they cover |
 | hit_rate_pct | % right (yours, except engines_same_calls) |
-| compare_hit_rate_pct, compare_label | what it is compared with (always UP; engines' or committee's hit rate on the same calls) |
+| compare_hit_rate_pct, compare_label | what it is compared with (coin flip 50%; engines' or committee's hit rate on the same calls) |
 | edge_pct | hit_rate_pct − compare_hit_rate_pct (extra info) |
 | up_minus_down_pct | average return of UP picks minus DOWN picks, per period |
 | prob_real_pct | one-sided t-test over periods: % sure the verdict's measure is above 0 |

@@ -1,0 +1,30 @@
+{
+  "written": "2026-12-06",
+  "written_by": "Armin (agreed in chat with Claude), before any human-call result existed",
+  "question": "Over the next week, better or worse than my other holdings?",
+  "scale": ["Strong UP", "UP", "No call", "DOWN", "Strong DOWN"],
+  "strong_means": "one of my top 3 calls this morning; at most 3 strong calls a morning (more = that morning's strong calls are judged as normal)",
+  "no_call_means": "I looked and passed. Counted as coverage, never as right or wrong. A blank = did not look.",
+  "right_means": "the stock did better (UP) or worse (DOWN) than the average of all lab holdings over the same window, from the next open. Exactly level = counts for nobody.",
+  "headline_horizon_days": 5,
+  "extra_horizon_days": 20,
+  "fair_test": "average return of UP picks minus DOWN picks, per separate period, compared with the engines on the same stocks and days",
+  "strong_calls": "logged from day one, judged separately (you_strong vs you_normal); given NO extra weight in any rule until they show something on fresh dates",
+  "decision_engine_rule": "follow the engines' pick only when I agree; sit out when I disagree or pass. No weights.",
+  "learning_period": {"start": "2026-12-07", "end": "2027-03-31", "use": "look and learn only; nothing here can pass the test"},
+  "fresh_test": {"start": "2027-04-01", "end": "2027-06-30", "use": "untouched dates; the only result that counts"},
+  "pass_bar": {
+    "group": "decision_filter_fresh",
+    "horizon_days": 5,
+    "min_periods": 12,
+    "sure_pct": 95,
+    "also": [
+      "still ahead after dropping its best 2 weeks (note: 'gain without the best 2 periods')",
+      "report how often I passed or was unmatched",
+      "before any paper money moves: the same rule as a paper book must beat ENGINES_ONLY after trading costs, and beat doing nothing"
+    ]
+  },
+  "if_it_passes": "a paper-only Decision Engine book is added next to the others. It replaces nothing.",
+  "left_out_for_now": ["mood", "free-text reasons", "percent anchors (60/80%)", "per-stock or per-sector skill splits", "copycat check vs simple rules", "same-sector picks check"],
+  "later_checks_need_only_the_log": "the copycat check and same-sector check can be run on all past calls later; no logging change needed"
+}

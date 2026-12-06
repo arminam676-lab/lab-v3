@@ -3,12 +3,17 @@
   python -m lab.human_calls --date YYYY-MM-DD      (Saturdays, after the engine report card)
 
 Plain words:
-- Each weekday before 08:00 London, Armin taps UP or DOWN per holding in Notion ("My morning
-  calls"), without looking at the lab. At 08:01 a Claude task copies them to HUMAN_CALLS with a
-  status: ON_TIME, LATE or MARKET_CLOSED. Only ON_TIME calls are judged.
-- A call is RIGHT when the stock's own price moved its way over the next 5 or 20 trading days,
-  measured exactly like every engine forecast (OUTCOMES, from the next open; stock_return_pct).
-  A move of exactly 0 counts for nobody.
+- Each weekday before 08:00 London, Armin answers ONE question per holding in Notion ("My morning
+  calls"), without looking at the lab: "Over the next week, better or worse than my other holdings?"
+  One tap: Strong UP, UP, No call, DOWN, Strong DOWN (v2, from 7 Dec 2026). "Strong" means one of
+  his top 3 calls today, at most 3 a morning. A copier task puts them in HUMAN_CALLS as
+  call UP/DOWN/NO_CALL and confidence STRONG/NORMAL, with a status: ON_TIME, LATE or MARKET_CLOSED.
+  Only ON_TIME calls are judged. NO_CALL counts as a pass (coverage), never as right or wrong.
+  If a morning has more than 3 strong calls, that morning's strong calls are judged as normal ones.
+- A call is RIGHT when the stock did better (UP) or worse (DOWN) than the AVERAGE of all lab holdings
+  over the same 5 or 20 trading days, measured like every engine forecast (OUTCOMES, from the next
+  open; stock_return_pct). Exactly level with the average counts for nobody. 5 days is the headline.
+  (The rule written down before any result is config/human_calls_prereg.json.)
 - The engines get the same kind of call: on each day, the house score's top half = UP, bottom
   half = DOWN (a score exactly on the middle = no call). Only the same stocks on the same days
   Armin called are compared, so it is like for like.
@@ -41,12 +46,36 @@ HUMAN_CALL_COLUMNS = ["call_id", "date", "ticker", "call", "confidence", "reason
 HUMAN_REPORT_COLUMNS = ["report_id", "date", "group", "horizon_days", "n_calls", "n_periods", "hit_rate_pct",
                         "compare_hit_rate_pct", "compare_label", "edge_pct", "up_minus_down_pct",
                         "prob_real_pct", "verdict", "note", "created_utc"]
-HORIZONS = (5, 20)
+HORIZONS = (5, 20)          # 5 days = the headline; 20 days = extra information
 MIN_PERIODS = 6
 SURE = 0.95
+MAX_STRONG_PER_DAY = 3
 
-GROUPS = ["you_vs_engines", "you", "engines_same_calls", "agree", "disagree", "you_vs_committee",
-          "you_sure_1", "you_sure_2", "you_sure_3"]
+GROUPS = ["you_vs_engines", "you", "engines_same_calls", "agree", "disagree", "decision_filter",
+          "decision_filter_fresh", "you_strong", "you_normal", "you_vs_committee"]
+
+
+def _prereg() -> dict:
+    import json
+    from pathlib import Path
+    f = Path(__file__).resolve().parent.parent / "config" / "human_calls_prereg.json"
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def normalise_call(c: dict) -> tuple[str, bool]:
+    """(UP/DOWN/NO_CALL/'', strong?) from a HUMAN_CALLS row. Also accepts the Notion labels."""
+    raw = str(c.get("call", "")).strip().upper().replace("_", " ")
+    conf = str(c.get("confidence", "")).strip().upper()
+    if raw in ("STRONG UP", "STRONG DOWN"):
+        return raw.split()[1], True
+    if raw in ("NO CALL", "NOCALL", "PASS"):
+        return "NO_CALL", False
+    if raw in ("UP", "DOWN"):
+        return raw, conf == "STRONG"
+    return "", False
 
 
 def engine_calls(cards: list[dict]) -> dict[tuple[str, str], str]:
@@ -82,40 +111,64 @@ def committee_calls(decisions: list[dict]) -> dict[tuple[str, str], str]:
     return out
 
 
-def _right(call: str, ret: float) -> bool | None:
-    if ret == 0:
+def _right(call: str, rel: float) -> bool | None:
+    """rel = the stock's return minus the average of all holdings that day (0 = level: nobody)."""
+    if abs(rel) < 1e-12:
         return None
-    return (ret > 0) == (call == "UP")
+    return (rel > 0) == (call == "UP")
+
+
+def _on_time(calls: list[dict]) -> list[tuple[tuple[str, str], str, bool]]:
+    """[((date, ticker), call, strong)] for ON_TIME rows, first row per (date, ticker) only.
+    Strong calls on a morning with more than MAX_STRONG_PER_DAY of them are judged as normal."""
+    seen, rows = set(), []
+    for c in calls:
+        if str(c.get("status", "")).strip().upper() != "ON_TIME":
+            continue
+        call, strong = normalise_call(c)
+        key = (str(c["date"]).lstrip("'")[:10], str(c["ticker"]).strip())
+        if not call or key in seen:
+            continue
+        seen.add(key)
+        rows.append((key, call, strong))
+    n_strong: dict[str, int] = {}
+    for key, call, strong in rows:
+        if strong and call != "NO_CALL":
+            n_strong[key[0]] = n_strong.get(key[0], 0) + 1
+    return [(k, c, s and n_strong.get(k[0], 0) <= MAX_STRONG_PER_DAY) for k, c, s in rows]
 
 
 def judged_calls(calls: list[dict], outs: list[dict], eng: dict, h: int) -> list[dict]:
     """ON_TIME UP/DOWN calls with a matured h-day outcome, one per (date, ticker)."""
-    ret, exc = {}, {}
+    ret, exc, day_rets = {}, {}, {}
     for o in outs:
         if int(float(o["horizon_days"])) != h or o.get("stock_return_pct") in ("", None):
             continue
         k = (str(o["date"])[:10], str(o["ticker"]))
         ret[k] = float(o["stock_return_pct"])
+        day_rets.setdefault(k[0], []).append(ret[k])
         if o.get("excess_return_pct") not in ("", None):
             exc[k] = float(o["excess_return_pct"])
-    seen, out = set(), []
-    for c in calls:
-        key = (str(c["date"]).lstrip("'")[:10], str(c["ticker"]).strip())
-        call = str(c.get("call", "")).strip().upper()
-        if str(c.get("status", "")).strip().upper() != "ON_TIME" or call not in ("UP", "DOWN"):
-            continue
-        if key in seen or key not in ret:
+    avg = {d: float(np.mean(v)) for d, v in day_rets.items()}
+    out = []
+    for key, call, strong in _on_time(calls):
+        if call == "NO_CALL" or key not in ret:
             continue
         r = ret[key]
-        you = _right(call, r)
+        rel = r - avg[key[0]]
+        you = _right(call, rel)
         if you is None:
             continue
-        seen.add(key)
         e = eng.get(key)
-        out.append({"date": key[0], "ticker": key[1], "call": call, "ret": r, "exc": exc.get(key),
-                    "sure": str(c.get("confidence", "")).strip(), "you_right": you,
-                    "eng_call": e, "eng_right": _right(e, r) if e else None})
+        out.append({"date": key[0], "ticker": key[1], "call": call, "ret": r, "rel": rel, "exc": exc.get(key),
+                    "strong": strong, "you_right": you,
+                    "eng_call": e, "eng_right": _right(e, rel) if e else None})
     return out
+
+
+def passes(calls: list[dict]) -> int:
+    """How many ON_TIME 'No call' answers (Armin looked and passed)."""
+    return sum(1 for _, c, _ in _on_time(calls) if c == "NO_CALL")
 
 
 def _periods(rows: list[dict], h: int, value) -> list[float]:
@@ -208,12 +261,23 @@ def _row(day, group, h, rows, hit_key, compare, label, now, verdict_from=None, u
     return out
 
 
+def _without_best_two(series: list[float]) -> float | None:
+    """Average after dropping the two best periods: is a win more than one or two lucky weeks?"""
+    if len(series) < 4:
+        return None
+    return round(float(np.mean(sorted(series)[:-2])), 3)
+
+
 def report(calls: list[dict], outs: list[dict], cards: list[dict], day: str, now: str,
            decisions: list[dict] | None = None) -> list[dict]:
     eng = engine_calls(cards)
     cio = committee_calls(decisions or [])
-    always_up = lambda r: (r["ret"] > 0)  # noqa: E731
-    hit_note = "hit rate is extra info, not a fair contest with the engines"
+    coin = lambda r: 0.5  # noqa: E731  # "better or worse than the average holding" is a coin flip by luck
+    hit_note = "hit = beat (UP) or lagged (DOWN) the average holding; extra info, the fair test is the spread"
+    pre = _prereg()
+    fresh = pre.get("fresh_test", {})
+    f_start, f_end = fresh.get("start", "9999-12-31"), fresh.get("end", "9999-12-31")
+    n_pass = passes(calls)
     rows = []
     for h in HORIZONS:
         j = judged_calls(calls, outs, eng, h)
@@ -225,26 +289,58 @@ def report(calls: list[dict], outs: list[dict], cards: list[dict], day: str, now
             you, en = _spread_by_period(rs, h, "call"), _spread_by_period(rs, h, "eng_call")
             return [you[b] - en[b] for b in sorted(set(you) & set(en))]
 
+        def filter_gap(rs, h=h):
+            """Engines' UP-minus-DOWN spread on the calls you agreed with, minus their spread on all
+            the same calls: does sitting out when you disagree improve on the engines alone?"""
+            kept = _spread_by_period([r for r in rs if r["call"] == r["eng_call"]], h, "eng_call")
+            alone = _spread_by_period(rs, h, "eng_call")
+            return [kept[b] - alone[b] for b in sorted(set(kept) & set(alone))]
+
         # headline fair test: your UP-minus-DOWN spread vs the engines' on the same calls
-        r = _row(day, "you_vs_engines", h, both, "you_right", lambda r: r["eng_right"],
-                 "engines' hit rate on the same calls", now, up_down_who="call",
-                 verdict_series=spread_gap,
-                 note="fair test: verdict compares your UP-minus-DOWN spread with the engines'")
-        rows.append(r)
-        rows.append(_row(day, "you", h, j, "you_right", always_up, "always UP on the same calls", now,
+        rows.append(_row(day, "you_vs_engines", h, both, "you_right", lambda r: r["eng_right"],
+                         "engines' hit rate on the same calls", now, up_down_who="call",
+                         verdict_series=spread_gap,
+                         note="fair test: verdict compares your UP-minus-DOWN spread with the engines'"))
+        rows.append(_row(day, "you", h, j, "you_right", coin, "coin flip (50%)", now,
                          up_down_who="call",
                          verdict_series=lambda rs, h=h: list(_spread_by_period(rs, h, "call").values()),
-                         note="verdict: did your UP picks beat your DOWN picks"))
-        rows.append(_row(day, "engines_same_calls", h, both, "eng_right", always_up, "always UP on the same calls",
+                         note=f"verdict: did your UP picks beat your DOWN picks; 'No call' passes so far: {n_pass}"))
+        rows.append(_row(day, "engines_same_calls", h, both, "eng_right", coin, "coin flip (50%)",
                          now, up_down_who="eng_call",
                          verdict_series=lambda rs, h=h: list(_spread_by_period(rs, h, "eng_call").values()),
                          note="verdict: did the engines' top half beat their bottom half; " + hit_note))
-        rows.append(_row(day, "agree", h, agree, "you_right", always_up, "always UP on the same calls", now,
+        rows.append(_row(day, "agree", h, agree, "you_right", coin, "coin flip (50%)", now,
                          up_down_who="call",
                          verdict_series=lambda rs, h=h: list(_spread_by_period(rs, h, "call").values())))
         rows.append(_row(day, "disagree", h, disagree, "you_right", lambda r: r["eng_right"],
                          "engines right when you disagreed", now, note=hit_note,
                          verdict_from=lambda r: float(r["you_right"]) - float(r["eng_right"])))
+        # the written-down Decision Engine rule: follow the engines only when you agree, else sit out
+        for grp, rs, extra in (("decision_filter", both, "learning period and after (look only)"),
+                               ("decision_filter_fresh", [r for r in both if f_start <= r["date"] <= f_end],
+                                f"FRESH TEST {f_start} to {f_end}: the only result that can pass")):
+            kept = [x for x in rs if x["call"] == x["eng_call"]]
+            r = _row(day, grp, h, kept, "eng_right", coin, "coin flip (50%)", now, up_down_who="eng_call",
+                     verdict_series=lambda _, rs=rs: filter_gap(rs),
+                     note=f"rule: follow the engines only when you agree, sit out otherwise (kept {len(kept)} "
+                          f"of {len(rs)} matched calls); verdict = its UP-minus-DOWN spread vs the engines "
+                          "alone; " + extra)
+            g = filter_gap(rs)
+            wb2 = _without_best_two(g)
+            if wb2 is not None:
+                r["note"] += f"; gain without the best 2 periods: {wb2}"
+            if grp == "decision_filter_fresh" and h == 5:
+                need = int(pre.get("pass_bar", {}).get("min_periods", 12))
+                if r["n_periods"] < need and r["n_calls"]:
+                    r["note"] += f"; pass bar needs {need}+ separate weeks"
+                    if r["verdict"] == "beats the comparison":
+                        r["verdict"] = "no evidence yet"
+            rows.append(r)
+        rows.append(_row(day, "you_strong", h, [r for r in j if r["strong"]], "you_right", coin,
+                         "coin flip (50%)", now, up_down_who="call",
+                         note="your top-3 calls of the morning; compare with you_normal"))
+        rows.append(_row(day, "you_normal", h, [r for r in j if not r["strong"]], "you_right", coin,
+                         "coin flip (50%)", now, up_down_who="call"))
         # the AI committee, on its own question (beat the S&P 500?), where the CIO took a view
         com = []
         for r in j:
@@ -256,9 +352,6 @@ def report(calls: list[dict], outs: list[dict], cards: list[dict], day: str, now
                          "AI committee right (vs the S&P 500) on the same calls", now,
                          note="judged on beating the S&P 500 (your UP = beat); few overlaps at first",
                          verdict_from=lambda r: float(r["you_beat"]) - float(r["cio_beat"])))
-        for s_ in ("1", "2", "3"):
-            rows.append(_row(day, f"you_sure_{s_}", h, [r for r in j if r["sure"] == s_], "you_right", always_up,
-                             "always UP on the same calls", now, up_down_who="call"))
     return rows
 
 
