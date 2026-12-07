@@ -1,10 +1,16 @@
 name: daily-engines
 
-# Runs every weekday morning (06:15 UTC = 06:15 London in winter, 07:15 in summer) using the
-# previous session's closes. Pushes and PRs run tests only.
+# Runs every weekday morning using the previous session's closes. Pushes and PRs run tests only.
+# Several starters, because GitHub's timer is best-effort and missed 7 Dec 2026 entirely:
+#   cron-job.org calls workflow_dispatch at 06:10 London (main starter, outside GitHub),
+#   GitHub's own timer at 06:15, 06:35 and 06:50 UTC (= London in winter, +1h in summer, all before 08:07).
+# The gate job (lab/run_gate.py) skips a start when a live run already succeeded today, and retries
+# after a failed one. Forecasts are only accepted before 08:07 London (lab/run_daily.py).
 on:
   schedule:
     - cron: "15 6 * * 1-5"
+    - cron: "35 6 * * 1-5"
+    - cron: "50 6 * * 1-5"
   push:
     branches: [main]
   pull_request:
@@ -14,6 +20,10 @@ on:
       date:
         description: "Live date (today only); empty = today"
         required: false
+      force:
+        description: "Run even if today's run already succeeded"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +34,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            gh api "repos/${{ github.repository }}/actions/workflows/daily.yml/runs?branch=main&status=success&per_page=30" > runs.json
+          else
+            echo '{"workflow_runs": []}' > runs.json
+          fi
+          python3 -m lab.run_gate --runs runs.json --event "${{ github.event_name }}" --run-id "${{ github.run_id }}" $FORCE
+
   test-and-run:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
