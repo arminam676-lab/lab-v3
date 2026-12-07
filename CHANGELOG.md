@@ -1,5 +1,10 @@
 # Change log
 
+## 2026-12-07 — one-off late-run switch (asked for by Armin)
+- Armin chose to count 7 Dec anyway. New manual-run tick-box late_ok lets today's forecasts be published
+  after 08:07 (today's date only). The daily health row still says FAILED: late timestamps, so the day
+  stays marked as made with hindsight. Timers and cron-job.org never tick it.
+
 ## 2026-12-07 — engines can't silently miss a morning (asked for by Armin)
 - 7 Dec: GitHub's 06:15 timer never fired, so no cards; the committee correctly wrote nothing, and a
   hand-started run at 08:24 was correctly refused by the 08:07 rule. Today's forecast is lost on purpose.
