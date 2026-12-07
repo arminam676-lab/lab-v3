@@ -1,5 +1,14 @@
 # Change log
 
+## 2026-12-07 — engines can't silently miss a morning (asked for by Armin)
+- 7 Dec: GitHub's 06:15 timer never fired, so no cards; the committee correctly wrote nothing, and a
+  hand-started run at 08:24 was correctly refused by the 08:07 rule. Today's forecast is lost on purpose.
+- Now several starters: cron-job.org (outside GitHub) at 06:10 London, plus GitHub's timer at 06:15,
+  06:35 and 06:50 UTC. New gate job (lab/run_gate.py) skips a start if a live run already succeeded
+  today and retries after a failed one. Manual "Run workflow" has a force tick-box.
+- Early warning: a ChatGPT check at 07:00 London alerts Armin's phone if today's daily row is missing,
+  leaving time to press "Run workflow" before 08:07. No engine, score, decision or rule changed.
+
 ## 2026-12-06 — your morning calls v2: one question, five options (asked for by Armin)
 - One question every morning: "Over the next week, better or worse than my other holdings?" One tap per
   stock: Strong UP · UP · No call · DOWN · Strong DOWN (replaces UP/DOWN + Sure 1–3 + Why). Strong =
