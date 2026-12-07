@@ -23,12 +23,32 @@ from lab.universe import load_holdings
 CARD_TAB, DECISION_TAB, ORDER_TAB, NAV_TAB = "CARDS", "DECISIONS", "V3_ORDERS", "V3_NAV"
 
 
+DATE_COLUMNS = {"date", "decision_date", "close_date"}
+
+
+def sheet_date(v):
+    """Google Sheets may store a typed date as a day number (46363 = 2026-12-07). Return YYYY-MM-DD text;
+    leave anything that is not a plain day number unchanged."""
+    text = str(v).strip().lstrip("'")
+    try:
+        n = float(text)
+    except ValueError:
+        return v
+    if n.is_integer() and 30000 <= n <= 80000:          # 1982..2119: a Sheets date serial, not a year
+        return (pd.Timestamp("1899-12-30") + pd.Timedelta(days=int(n))).strftime("%Y-%m-%d")
+    return v
+
+
 def read_tab(client, tab: str) -> list[dict]:
     values = client.get(f"{tab}!A1:Z")
     if not values:
         return []
     head = [str(h).strip() for h in values[0]]
-    return [dict(zip(head, list(r) + [""] * (len(head) - len(r)))) for r in values[1:] if r and str(r[0]).strip()]
+    rows = [dict(zip(head, list(r) + [""] * (len(head) - len(r)))) for r in values[1:] if r and str(r[0]).strip()]
+    for row in rows:
+        for k in DATE_COLUMNS & row.keys():
+            row[k] = sheet_date(row[k])
+    return rows
 
 
 def _num(v):
