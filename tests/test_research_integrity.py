@@ -176,3 +176,15 @@ def test_weekly_report_automatically_counts_registered_attempts(monkeypatch):
     monkeypatch.setattr(report_card, "run", record)
     assert report_card.main(["--date", DAY, "--extra-trials", "2"]) == 0
     assert calls == [5]
+
+
+def test_late_switch_only_today(monkeypatch):
+    import pytest
+    from lab.run_daily import require_live_window
+    late = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+    with pytest.raises(RuntimeError):
+        require_live_window(DAY, late)
+    monkeypatch.setenv("LAB_ALLOW_LATE", "1")
+    require_live_window(DAY, late)
+    with pytest.raises(RuntimeError):
+        require_live_window("2026-12-04", late)

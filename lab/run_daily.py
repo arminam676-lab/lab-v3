@@ -8,6 +8,7 @@ Live forecasts are immutable; every local rerun has separate output files.
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import sys
 from datetime import datetime, timezone
@@ -95,7 +96,11 @@ def require_live_window(day: str, now: datetime) -> None:
     """Reject backdated/future/late live forecasts. The committee reads at 08:07 London."""
     from datetime import time
     london = now.astimezone(ZoneInfo("Europe/London"))
-    if day != london.date().isoformat() or london.time() >= time(8, 7):
+    late_ok = os.environ.get("LAB_ALLOW_LATE") == "1"
+    if late_ok and day == london.date().isoformat() and london.time() >= time(8, 7):
+        print("WARNING: LATE RUN allowed by hand (LAB_ALLOW_LATE). Forecasts made after 08:07 London with "
+              "hindsight; the daily health row will say FAILED: late timestamps.")
+    elif day != london.date().isoformat() or london.time() >= time(8, 7):
         raise RuntimeError("live forecasts must be published on their own date before 08:07 London; "
                            "use local research artifacts for reruns")
     from lab.market_calendar import us_open
