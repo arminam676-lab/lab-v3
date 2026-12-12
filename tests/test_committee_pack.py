@@ -232,7 +232,7 @@ def test_market_row():
     assert m["macro_mood"] == "calm (stress chance 12%)"
     assert m["nav_date"] == DAY and m["committee_nav_usd"] == 2000 and m["spy_benchmark_return_pct"] == 0.4
     assert m["committee_cash_pct"] is not None
-    assert m["engine_track"] == f"as of {DAY}: quant backtest 20d: corr +0.031 n=400; quant live 20d: corr +0.120 n=5"
+    assert m["engine_track"] == f"as of {DAY}: quant backtest 20d: corr +0.031 n=400"   # live hidden in holdout
     assert m["calibration"].startswith(f"as of {DAY}: usable NO") and "brier_test 0.249" in m["calibration"]
 
 
@@ -309,5 +309,20 @@ def test_cli_logs_failure_and_returns_nonzero(monkeypatch):
     from datetime import datetime as real
     day = real.now(cp.LONDON).date().isoformat()
     assert cp.main(["--date", day, "--sheet"]) == 1
-    assert logged and logged[0][0] == "failure" and "tab missing" in logged[0][1]
+    assert logged and logged[0][0] == "failure" and ("tab missing" in logged[0][1] or "no CARDS" in logged[0][1])
     assert cp.main(["--date", "2020-01-02", "--sheet"]) == 1          # not today: refused
+
+
+def test_live_track_shown_after_holdout():
+    rows = [{"date": "2027-04-01", "who": "quant", "kind": "engine_live", "horizon_days": 20, "n_days": 9,
+             "avg_rank_corr": 0.1}]
+    assert "live" in cp.track_text(rows, "2027-04-01")
+    assert cp.track_text(rows, "2027-03-31") == ""
+
+
+def test_no_cards_means_no_pack():
+    t = tabs()
+    t["CARDS"] = t["CARDS"][:1]                      # header only: the engine run has not published yet
+    s = FakeSheet(t)
+    with pytest.raises(RuntimeError, match="no CARDS"):
+        build(s)

@@ -281,8 +281,19 @@ def event_text(events: list[dict]) -> str:
 
 # ---------------------------------------------------------------- learning summaries
 
+def _holdout() -> tuple[str, str]:
+    import json
+    h = json.loads((Path(__file__).resolve().parent.parent / "config" / "holdout.json").read_text())
+    return h["start"], h["end"]
+
+
 def track_text(rows: list[dict], day: str) -> str:
+    """Engine track records for the committee. Live (holdout) results are judged only, never fed back into
+    daily decisions, so engine_live rows are left out while the locked holdout runs (config/holdout.json)."""
+    start, end = _holdout()
+    in_holdout = start <= day <= end
     rows = [r for r in rows if str(r.get("date", "")) <= day and str(r.get("kind", "")).startswith("engine_")
+            and not (in_holdout and str(r.get("kind")) == "engine_live")
             and str(r.get("horizon_days", "")).split(".")[0] == "20"]
     if not rows:
         return ""
@@ -339,7 +350,8 @@ def build_pack(day: str, client, history, holdings: list[dict], now: str, run_id
     scores = section("engine_scores", lambda: {(r["engine"], r["ticker"]): r for r in read_tab(client, "ENGINE_SCORES")
                                                if str(r.get("asof_date")) == day}, {})
     if not cards:
-        market_gaps.append("no CARDS rows for this date")
+        # never lock in an empty pack: fail now, so a later (backup) run writes it once the cards exist
+        raise RuntimeError(f"no CARDS rows for {day} yet: pack not written (a later run will write it)")
 
     # orders and book weights (same inputs and cut as the fills + NAV step)
     orders = section("orders", lambda: [o for o in read_tab(client, "V3_ORDERS") if o.get("book") != "YOU"], None)
