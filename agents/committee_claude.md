@@ -14,7 +14,7 @@ Sheet ID: 1gc2JbgAA8K1rLSeurSlKhzizz3kpRO_zx266AsQplC4. Rulebook: RULES_V3 tab. 
    - DECISIONS column A: if CIO rows for today exist, stop (this run already happened).
    - CARDS: find today's rows via column B, read them A:U. If there are none, write nothing and finish with "No cards for <date>: the engine run has not finished or failed."
    - COMMITTEE_PACK (the evidence pack, written by code at ~06:15): find today's rows via column B and read them in full, including the _MARKET row. Check the _COMPLETE row exists. If the pack is missing or incomplete, say so in the minutes, work from CARDS plus DECISIONS/V3_ORDERS history, and use conviction 1 at most.
-   - COMMITTEE_MINUTES: the newest CIO_MINUTES row before today (yesterday's reasoning, so you can say what changed).
+   - COMMITTEE_MINUTES: the newest CIO_MINUTES row before today (yesterday's reasoning, so you can say what changed). If there is none (first v2 meeting), say so and skip the "since yesterday" line.
    - DECISIONS: CIO rows from the last 10 trading days (A:K).
 
 2. ROUND 1: INDEPENDENT ANALYSIS (two subagents launched in parallel; general-purpose; model opus)
