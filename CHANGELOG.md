@@ -1,5 +1,12 @@
 # Change log
 
+## 2026-12-12 — weekly report and orders can't silently miss a start (plumbing audit)
+- weekly-report.yml: 12 Dec's Saturday timer never fired (started by hand at 11:58 UTC, which worked).
+  Added backup timers (10:30, 13:30, 18:30 UTC) and a guard (lab/weekly_guard.py) that skips any part
+  (ENGINE_REPORT, HUMAN_REPORT, postmortem receipt) already done that Saturday; manual force tick-box.
+- orders.yml: GitHub's timer fired 13-17 hours late all week. A scheduled start before 08:30 UTC is now
+  skipped and logged as SKIPPED; a backup timer at 09:20 UTC; closed-market days are logged as such.
+  Use cron-job.org at 08:40 and 09:20 UTC (docs/MONITORING.md). No order, rule, engine or score logic changed.
 ## 2026-12-12 — quant reason line says how little its AUC check shows (engine audit; Armin to review)
 - The committee kept quoting "quant AUC 0.47" as worse than a coin flip. That number comes from the last 40
   pre-lock days, i.e. only 2-3 separate 20-day periods, so it cannot be told apart from 0.50. The reason line now
