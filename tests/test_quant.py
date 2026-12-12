@@ -99,7 +99,35 @@ def test_stale_history_gives_no_score():
 def test_quant_reports_untouched_check_and_placebo(scored):
     asof, days, rows = scored
     r = next(x for x in rows if x["ticker"] == "AAA")["reason"]
-    assert "untouched-check AUC" in r and "placebo" in r and "purged windows" in r
+    assert "untouched check AUC" in r and "placebo" in r and "within-day" in r
+    assert "separate 20-day periods" in r and len(r) <= 300 and r.rstrip().endswith(")")
+
+
+def test_describe_fit_states_how_few_periods_back_the_check():
+    from lab.engines.quant import describe_fit
+    fit = {"report_auc": 0.47, "report_within_day_auc": 0.52, "report_periods": 2, "report_days": 40,
+           "placebo_auc": 0.49, "leak_warning": False, "tune_auc": 0.55, "tune_windows": 3}
+    line = describe_fit(fit)
+    assert "0.47 pooled, within-day 0.52" in line
+    assert "only 2 separate 20-day periods: too few to tell from chance" in line
+    assert "optimistic" in line
+
+
+def test_within_day_auc_ignores_whole_group_timing():
+    """A score that only says 'today everyone wins' gets a perfect pooled AUC but 0.50 within each day."""
+    from lab.engines.quant import _auc, within_day_auc
+    days = pd.bdate_range("2025-01-01", periods=10)
+    idx = pd.MultiIndex.from_product([days, ["A", "B", "C", "D"]], names=["datetime", "instrument"])
+    good_day = np.repeat(np.arange(10) % 2 == 0, 4)
+    inst = np.tile([0, 1, 2, 3], 10)
+    # good days: A, B, C beat the S&P and D does not; bad days: only A does
+    y = pd.Series(np.where(good_day, (inst < 3), (inst == 0)).astype(float), idx)
+    p_timing = np.where(good_day, 0.9, 0.1)     # knows which days are good, nothing about which stock
+    assert _auc(y, p_timing) > 0.5
+    wd, n = within_day_auc(y, p_timing)
+    assert n == 10 and wd == pytest.approx(0.5)
+    wd, _ = within_day_auc(y, np.where(y == 1, 0.8, 0.2))
+    assert wd == pytest.approx(1.0)
 
 
 def test_fit_honestly_keeps_report_window_out_of_training():

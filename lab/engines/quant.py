@@ -29,6 +29,7 @@ TUNE_WINDOWS = 3      # purged walk-forward windows used to choose the number of
 TUNE_DAYS = 30        # label-known days per tuning window
 REPORT_DAYS = 40      # newest label-known days, never used to choose anything: the honest check
 MIN_TRAIN_DAYS = 120  # trading days of training before the first tuning window
+FEW_PERIODS = 10     # fewer separate 20-day periods than this: an AUC cannot be told from 0.50
 MAX_STALE_DAYS = 5    # calendar days the newest price may lag behind the scoring date
 SPY = "SPY"
 FX = "CURRENCY:GBPUSD"
@@ -117,6 +118,23 @@ def _auc(y: pd.Series, p) -> float:
     return float(roc_auc_score(y, p)) if y.nunique() == 2 else float("nan")
 
 
+
+def within_day_auc(y: pd.Series, p) -> tuple[float, int]:
+    """Mean AUC computed separately on each day (stocks ranked against each other that day).
+
+    This is what the combiner uses: it only ever ranks today's holdings against each other.
+    The pooled AUC also rewards/penalises guessing whether the whole group beats the S&P 500
+    on a given day, which the cards never use. Returns (mean AUC, number of days with both answers).
+    """
+    s = pd.Series(np.asarray(p, dtype=float), index=y.index)
+    aucs = []
+    for _, idx in y.groupby(level="datetime").groups.items():
+        yd = y.loc[idx]
+        if yd.nunique() == 2:
+            aucs.append(_auc(yd, s.loc[idx]))
+    return (float(np.mean(aucs)) if aucs else float("nan")), len(aucs)
+
+
 def _train(X, y, rounds: int, valid=None):
     import lightgbm as lgb
     if valid is None:
@@ -154,7 +172,7 @@ def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, p
        It must come out near 0.50; if not, something leaks.
     4. FINAL: retrain on all label-known days (the newest days are no longer wasted).
     """
-    from lab.validation import EMBARGO_DAYS, PLACEBO_ALERT_AUC, walk_forward
+    from lab.validation import EMBARGO_DAYS, PLACEBO_ALERT_AUC, independent_periods, walk_forward
 
     gap = HORIZON + EMBARGO_DAYS
     tunes, report = walk_forward(label_known, n_windows=TUNE_WINDOWS, window=TUNE_DAYS, report=REPORT_DAYS,
@@ -180,14 +198,18 @@ def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, p
     rounds = int(np.median(picks))
 
     out = {"rounds": rounds, "tune_windows": len(picks), "tune_auc": float(np.nanmean(tune_aucs)),
-           "report_auc": None, "report_days": 0, "placebo_auc": None, "leak_warning": False}
+           "report_auc": None, "report_days": 0, "report_periods": 0, "report_within_day_auc": None,
+           "placebo_auc": None, "leak_warning": False}
     if report is not None:
         train_end, win = report
         tr, te = rows(label_known[0], train_end), rows(win[0], win[-1])
         if y[tr].nunique() == 2 and y[te].nunique() == 2:
             b = _train(X[tr], y[tr], rounds)
-            out["report_auc"] = _auc(y[te], b.predict(X[te]))
+            pred = b.predict(X[te])
+            out["report_auc"] = _auc(y[te], pred)
+            out["report_within_day_auc"], _ = within_day_auc(y[te], pred)
             out["report_days"] = len(win)
+            out["report_periods"] = independent_periods(win, HORIZON)
             if placebo:
                 out["placebo_auc"] = placebo_auc(X, y, tr, te, rounds)
                 if out["placebo_auc"] is not None:
@@ -201,17 +223,26 @@ def fit_honestly(X: pd.DataFrame, y: pd.Series, label_known: pd.DatetimeIndex, p
 
 
 def describe_fit(fit: dict) -> str:
-    """One plain line for the reason column."""
+    """One plain line for the reason column.
+
+    The untouched check covers only a few separate 20-day periods, so say so next to the AUC:
+    a value like 0.47 from 2 periods cannot be told apart from a coin flip (0.50).
+    """
     parts = []
     if fit.get("leak_warning"):
         parts.append(f"LEAK WARNING: placebo AUC {fit['placebo_auc']:.2f} should be near 0.50")
     if fit.get("report_auc") is not None:
-        parts.append(f"untouched-check AUC {fit['report_auc']:.2f} on last {fit['report_days']} days (0.50 = chance)")
+        wd = fit.get("report_within_day_auc")
+        wd_s = f", within-day {wd:.2f}" if wd is not None and np.isfinite(wd) else ""
+        n = fit.get("report_periods") or 0
+        few = ": too few to tell from chance" if n < FEW_PERIODS else ""
+        parts.append(f"untouched check AUC {fit['report_auc']:.2f} pooled{wd_s} (0.50 = chance) "
+                     f"from only {n} separate 20-day periods{few}")
     else:
         parts.append("no untouched check yet (too little history)")
     if fit.get("placebo_auc") is not None and not fit.get("leak_warning"):
-        parts.append(f"placebo {fit['placebo_auc']:.2f} (ok near 0.50)")
-    parts.append(f"tuning AUC {fit['tune_auc']:.2f} over {fit['tune_windows']} purged windows")
+        parts.append(f"placebo {fit['placebo_auc']:.2f} ok")
+    parts.append(f"tuning AUC {fit['tune_auc']:.2f} (optimistic: same windows set the tree count)")
     return "; ".join(parts)
 
 
@@ -282,6 +313,6 @@ class QuantEngine(Engine):
                 continue
             rows.append(self.row(
                 asof_date, t, "OK", prob=round(float(p) * 100, 1), data_cutoff=cutoff_s,
-                reason=(f"Qlib Alpha158 + LightGBM; trained on {fit['n_train']} stock-days to "
-                        f"{fit['train_end']:%Y-%m-%d}; {check}; v0.2.2, small data")[:300]))
+                reason=(f"Alpha158+LightGBM, {fit['n_train']} stock-days to "
+                        f"{fit['train_end']:%Y-%m-%d}; {check}")[:300]))
         return rows
