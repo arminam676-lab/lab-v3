@@ -2,9 +2,15 @@ name: committee-orders
 
 # Mon-Fri 08:40 UTC, after the Claude committee (08:07 London) has written DECISIONS:
 # size and rule-check the CIO's actions and the no-AI ENGINES_ONLY actions -> V3_ORDERS.
+# GitHub's own timer is best-effort and in Dec 2026 fired 13-17 hours late (22:05, 20:47, 23:40, 01:57,
+# 01:52 UTC), so the reliable starter is cron-job.org (workflow_dispatch at 08:40 and 09:20 UTC, outside
+# GitHub). Every start is safe to repeat: orders are written once per day and book (lab/run_books.py
+# done_books), the order_id is date|book|ticker. A SCHEDULED start before 08:30 UTC is skipped: that is the
+# previous day's late timer, firing before today's engines and committee have run.
 on:
   schedule:
     - cron: "40 8 * * 1-5"
+    - cron: "20 9 * * 1-5"
   workflow_dispatch:
     inputs:
       date:
@@ -42,7 +48,17 @@ jobs:
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
           python -m lab.market_calendar --date "$DAY"
-      - if: steps.cal.outputs.open == 'true' || inputs.date != ''
+      - name: Is this a stale early start?
+        id: gate
+        run: |
+          HM=$(date -u +%H%M)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$((10#$HM))" -lt 830 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: a delayed timer fired at $HM UTC, before the committee window (08:30)."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.run == 'true' && (steps.cal.outputs.open == 'true' || inputs.date != '')
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
@@ -54,4 +70,7 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
           DAY="${{ inputs.date }}"; DAY="${DAY:-$(date -u +%F)}"
-          python -m lab.health --step orders --status "${{ job.status }}" --date "$DAY"
+          DETAIL=""
+          [ "${{ steps.gate.outputs.run }}" = "false" ] && DETAIL="SKIPPED: delayed timer fired before the 08:30 UTC committee window"
+          [ "${{ steps.gate.outputs.run }}" != "false" ] && [ "${{ steps.cal.outputs.open }}" = "false" ] && [ -z "${{ inputs.date }}" ] && DETAIL="MARKET_CLOSED: New York closed, no orders"
+          python -m lab.health --step orders --status "${{ job.status }}" --date "$DAY" --detail "$DETAIL"

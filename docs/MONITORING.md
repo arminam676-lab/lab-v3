@@ -63,3 +63,15 @@ data, the 4 Dec historical daily receipt was OK but the published creation
 date was 5 Dec; news and orders had no completion receipts, and the 5 Dec
 weekly report had no rows. These pre-safeguard records were not rewritten.
 The next live weekday run will be the first actual run of the new checks.
+
+## cron-job.org starters (outside GitHub; GitHub's own timers are best-effort)
+
+Each job is an HTTP POST to `https://api.github.com/repos/arminam676-lab/lab-v3/actions/workflows/<file>/dispatches`
+with headers `Accept: application/vnd.github+json`, `Authorization: Bearer <the same fine-grained token the daily job uses>`,
+`X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json` and body `{"ref":"main"}`. Times are UTC.
+
+| Job | File | Schedule | Why |
+|---|---|---|---|
+| daily engines | `daily.yml` | Mon-Fri 06:10 London (existing) | morning forecasts |
+| committee orders | `orders.yml` | Mon-Fri 08:40 UTC, and again 09:20 UTC | sizes the committee/engines/trend orders; repeats are no-ops |
+| weekly report | `weekly-report.yml` | Saturday 08:30 UTC (optionally again 12:30) | ENGINE_REPORT, HUMAN_REPORT, postmortem; `lab/weekly_guard.py` skips parts already done |

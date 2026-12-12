@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-12 — weekly report and orders can't silently miss a start (plumbing audit)
+- weekly-report.yml: 12 Dec's Saturday timer never fired (started by hand at 11:58 UTC, which worked).
+  Added backup timers (10:30, 13:30, 18:30 UTC) and a guard (lab/weekly_guard.py) that skips any part
+  (ENGINE_REPORT, HUMAN_REPORT, postmortem receipt) already done that Saturday; manual force tick-box.
+- orders.yml: GitHub's timer fired 13-17 hours late all week. A scheduled start before 08:30 UTC is now
+  skipped and logged as SKIPPED; a backup timer at 09:20 UTC; closed-market days are logged as such.
+  Use cron-job.org at 08:40 and 09:20 UTC (docs/MONITORING.md). No order, rule, engine or score logic changed.
+
 ## 2026-12-07 — one-off late-run switch (asked for by Armin)
 - Armin chose to count 7 Dec anyway. New manual-run tick-box late_ok lets today's forecasts be published
   after 08:07 (today's date only). The daily health row still says FAILED: late timestamps, so the day
