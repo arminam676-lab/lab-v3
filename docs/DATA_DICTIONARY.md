@@ -133,13 +133,23 @@ Scores the engines would have given on past days, using only data public before 
 |---|---|
 | decision_id | `date\|role\|ticker` |
 | decision_date | |
-| role | PM_A (opportunities), PM_B (risks), CIO (decides) |
+| role | PM_A, PM_B (two analysts with the same job, from committee v2 on 14 Dec 2026; before that PM_A hunted opportunities and PM_B risks), CIO (decides) |
 | ticker | or HOLD |
 | stance | UP, DOWN, NONE |
 | action | CIO only: BUY, ADD, TRIM, EXIT, HOLD |
 | conviction | CIO only: 1–3 |
-| cited_numbers | the card numbers the view rests on |
-| reason | ≤ 25 words |
+| cited_numbers | the numbers the view rests on (cards, and from v2 also the evidence pack) |
+| reason | ≤ 25 words (v1); PM ≤ 40, CIO ≤ 60 words (v2) |
+| agent_run_id, created_utc | |
+
+### COMMITTEE_MINUTES (Claude committee v2, 08:07) — how the committee reached its decision
+| Column | Meaning |
+|---|---|
+| minutes_id | `date\|stage` |
+| decision_date | |
+| stage | PM_A_R1, PM_B_R1 (independent analyses), PM_A_R2, PM_B_R2 (each answers the other), CIO_MINUTES (the decision and the reasoning) |
+| tickers | tickers discussed, space-separated |
+| text | the full memo in plain English (scores vs other evidence, agreement/conflict, what would make it wrong, checkable expectations) |
 | agent_run_id, created_utc | |
 
 ### V3_ORDERS (code, 08:40 UTC orders job; fills in the 06:15 job)

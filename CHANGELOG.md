@@ -1,5 +1,22 @@
 # Change log
 
+## 2026-12-12 — committee v2: all the evidence, a real debate, written minutes (asked for by Armin)
+- Week 1 showed the committee copying the scores: it saw only the CARDS, PM_A (opportunities) and PM_B
+  (risks) never read each other, and the CIO added the top house score and trimmed the bottom one every
+  day (ADD TSM 5 days running, conviction always 2, never HOLD) — the same rule as the maths-only book.
+  COMMITTEE and ENGINES_ONLY ended the week $2 apart.
+- From Mon 14 Dec: code builds an evidence pack (COMMITTEE_PACK: scores + engine reasons + track
+  records, price moves vs the S&P, our weights and recent trades, news text, coming events, market
+  backdrop). Two analysts with the same job analyse it independently, then answer each other's memo
+  (agree / challenge / update). The CIO decides and writes minutes (COMMITTEE_MINUTES): where it
+  followed or went against the scores, repeats, a pre-mortem and checkable expectations.
+- Rules V3.1: COMMITTEE sizes are conviction-led (3% x conviction/3 x calm), not house-score-led, and the
+  committee may act against the house score (logged, not blocked). A committee buy that exceeds its cash
+  is shrunk to fit if still >= 0.5%. ENGINES_ONLY, TREND_200D and every other rule are unchanged.
+- Integrity: this change is structural (the committee did not do its intended job); it does not use any
+  live outcome. Committee results are read as v1 (7–11 Dec) and v2 (from 14 Dec). The 31 Mar 2027
+  success rule is unchanged.
+
 ## 2026-12-07 — one-off late-run switch (asked for by Armin)
 - Armin chose to count 7 Dec anyway. New manual-run tick-box late_ok lets today's forecasts be published
   after 08:07 (today's date only). The daily health row still says FAILED: late timestamps, so the day
