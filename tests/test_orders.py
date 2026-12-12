@@ -1,4 +1,4 @@
-from lab.orders import ORDER_COLUMNS, load_rules, make_orders, size_pct
+from lab.orders import ORDER_COLUMNS, committee_size_pct, load_rules, make_orders, size_pct
 
 R = load_rules()
 DAY = "2026-12-07"
@@ -22,9 +22,9 @@ def test_size_examples_shown_to_armin():
     assert size_pct(100, 5, 3, R)[0] == 3.0                     # capped at 3%
 
 
-def run(decisions, weights=None, cash=5000.0, nav=113757.0):
+def run(decisions, weights=None, cash=5000.0, nav=113757.0, book="ENGINES_ONLY"):
     return make_orders(decisions, CARDS, weights or {"PFE": 4.1, "BP.L": 5.3, "LLY": 10.1}, nav, cash,
-                       MKT, TRADE, DAY, "T", rules=R)
+                       MKT, TRADE, DAY, "T", book=book, rules=R)
 
 
 def test_good_buy_and_trim():
@@ -55,3 +55,37 @@ def test_exit_sells_everything_and_pays_uk_costs():
     o = run([{"ticker": "BP.L", "action": "EXIT", "conviction": 1}])
     assert o[0]["status"] == "PENDING_FILL" and o[0]["trade_pct"] == -5.3
     assert o[0]["est_cost_usd"] == round(5.3 / 100 * 113757.0 * 0.1 / 100, 2)
+
+
+# --- committee v2 (rules V3.1): conviction-led sizing, may go against the house score ---
+
+def test_committee_size_ignores_house_score():
+    assert committee_size_pct(30, 3, R)[0] == 3.0                # full base at calm 1
+    assert committee_size_pct(30, 2, R)[0] == 2.0
+    assert committee_size_pct(30, 1, R)[0] == 1.0
+    assert committee_size_pct(120, 3, R)[0] == 1.5               # calm 0.5 for very jumpy stocks
+    assert committee_size_pct(None, 2, R)[0] == 2.0              # no volatility known -> calm 1
+
+
+def test_committee_can_act_against_the_score():
+    o = run([{"ticker": "PFE", "action": "ADD", "conviction": 2}], book="COMMITTEE")
+    assert o[0]["status"] == "PENDING_FILL" and o[0]["signal"] == 1.0
+    o = run([{"ticker": "PFE", "action": "ADD", "conviction": 2}], book="ENGINES_ONLY")
+    assert "disagrees" in o[0]["reject_reason"]                  # maths-only book unchanged
+
+
+def test_committee_keeps_the_hard_rules():
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3}], weights={"LLY": 14.9}, book="COMMITTEE")
+    assert "minimum" in o[0]["reject_reason"]                    # 15% cap still binds
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3}], cash=100, book="COMMITTEE")
+    assert "not enough cash" in o[0]["reject_reason"]
+    o = run([{"ticker": "XYZ", "action": "BUY", "conviction": 3}], book="COMMITTEE")
+    assert "no card" in o[0]["reject_reason"]
+
+
+def test_committee_buy_shrinks_to_cash():
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3}], cash=1500, book="COMMITTEE")
+    assert o[0]["status"] == "PENDING_FILL" and "reduced to fit cash" in o[0]["reject_reason"]
+    assert o[0]["trade_usd"] + o[0]["est_cost_usd"] <= 1500
+    o = run([{"ticker": "LLY", "action": "ADD", "conviction": 3}], cash=300, book="COMMITTEE")
+    assert o[0]["status"] == "REJECTED" and "not enough cash" in o[0]["reject_reason"]   # under 0.5% minimum

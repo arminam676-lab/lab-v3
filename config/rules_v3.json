@@ -1,11 +1,20 @@
 {
-  "version": "V3.0",
+  "version": "V3.1",
   "approved": "2026-12-05 by Armin (in chat)",
   "paper_only": true,
-  "books": ["HOLD", "ENGINES_ONLY", "COMMITTEE", "YOU"],
+  "books": [
+    "HOLD",
+    "ENGINES_ONLY",
+    "COMMITTEE",
+    "YOU"
+  ],
   "books_start": "real eToro holdings at the 2026-12-04 close",
   "max_actions_per_day": 2,
-  "conviction_levels": [1, 2, 3],
+  "conviction_levels": [
+    1,
+    2,
+    3
+  ],
   "size": {
     "base_pct": 3.0,
     "signal": "(house_score - 50) / 50",
@@ -18,7 +27,24 @@
     "min_trade_pct": 0.5,
     "max_position_pct": 15.0
   },
-  "costs_pct": {"US_buy": 0.05, "US_sell": 0.05, "LSE_buy": 0.6, "LSE_sell": 0.1, "CRYPTO_buy": 0.25, "CRYPTO_sell": 0.25},
+  "costs_pct": {
+    "US_buy": 0.05,
+    "US_sell": 0.05,
+    "LSE_buy": 0.6,
+    "LSE_sell": 0.1,
+    "CRYPTO_buy": 0.25,
+    "CRYPTO_sell": 0.25
+  },
   "fills": "next session's official open from the Sheet's HISTORY tab, by code",
-  "rule_changes": "only with Armin's approval"
+  "rule_changes": "only with Armin's approval",
+  "committee_size": {
+    "conviction_led": true,
+    "base_pct": 3.0,
+    "formula": "base 3 x (conviction / 3) x calm; house score not used; may act against the house score (logged)",
+    "from": "2026-12-14",
+    "approved": "2026-12-12 by Armin (in chat: rebuild the committee so it uses all evidence, not only scores)"
+  },
+  "rule_changes_log": [
+    "2026-12-12 V3.1: COMMITTEE sizing made conviction-led (committee v2); ENGINES_ONLY unchanged"
+  ]
 }
