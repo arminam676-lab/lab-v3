@@ -128,6 +128,45 @@ Scores the engines would have given on past days, using only data public before 
 | combiner_version, run_id, created_utc | |
 | house_prob_beat_spy_20d | % chance of beating the S&P 500 over 20 days, from the core score (plain average of quant, fundamental and macro ranks: the same recipe the back-test used to learn it); blank until CALIBRATION says usable YES |
 
+### COMMITTEE_PACK (code, daily job right after fills + NAV, ~06:20) — the committee's evidence pack
+Code gathers and computes; the AI committee only reasons over it. One row per holding per day, then one
+`_MARKET` row, then one `_COMPLETE` row written last (only after the rows above were read back and matched).
+Written once per day (a second run changes nothing; a day with rows but no `_COMPLETE` fails and needs review).
+Every value is text or a number; blank = unknown, and `data_gaps` says why. Nothing after 06:10 London on
+`asof_date` is used: prices are HISTORY closes before the date, orders are those made before the date,
+news needs a valid OK news-reader receipt made by 06:10. Never reads HUMAN_CALLS or HUMAN_REPORT.
+Built by `python -m lab.committee_pack --date YYYY-MM-DD --sheet` (logs RUN_LOG_V3 step `pack`).
+
+| Column | Meaning |
+|---|---|
+| pack_id | `date\|ticker` (also `date\|_MARKET`, `date\|_COMPLETE`) |
+| asof_date, ticker, market | ticker `_MARKET` = market-wide row, `_COMPLETE` = end marker |
+| house_score, engines_with_score, disagreement | today's CARDS values |
+| quant_score, fundamental_score, macro_score, news_score | each engine's rank 0–100 on today's card (blank = engine had no score) |
+| quant_reason … news_reason | today's ENGINE_SCORES reason text, cut to 300 characters |
+| price_date | last close used (the day before `asof_date` or earlier) |
+| ret_1d_pct, ret_5d_pct, ret_20d_pct, ret_60d_pct | % change over the last 1/5/20/60 of the stock's own trading days, in its own currency (London in pence) |
+| excess_vs_spy_5d_pct, excess_vs_spy_20d_pct | that return minus SPY's return over the same dates |
+| pct_vs_200d_avg | % above (+) or below (−) the average of the last 200 closes; blank with fewer than 200 |
+| vol_20d_pct | same jumpiness measure as the cards (yearly %) |
+| max_drawdown_60d_pct | biggest fall from a high within the last 61 closes (0 or negative) |
+| committee_weight_pct, engines_only_weight_pct, hold_weight_pct | % of each book in this holding, by the same ledger code and prices as V3_NAV (0 = not held) |
+| committee_recent | COMMITTEE orders made in the last 10 New York sessions before the date, newest first: `MM-DD ACTION cCONVICTION STATUS[: reject reason]` |
+| days_since_last_committee_action | New York sessions since the last COMMITTEE order that was not REJECTED; blank = never |
+| news_recent | up to 3 newest NEWS_FORMS stories from the last 3 days (from runs with a valid OK receipt): `published \| event_type \| direction \| magnitude \| already_priced \| headline \| one_line_why`, joined by ` \|\| ` |
+| news_count_7d | stories in the last 7 days from valid runs |
+| events_next_14d | from config/event_calendar.json: the holding's own events plus Fed/BoE/ECB decisions, `date SUBJECT KIND STATUS: label`; blank if the calendar is unavailable |
+| vix_last, vix_change_5d, dgs10_last, dgs10_change_5d | `_MARKET` only. Blank for now: no cached FRED copy in this job (not downloaded, to stay fast) |
+| macro_mood | `_MARKET` only: the macro engine's mood as written in today's macro reasons, e.g. `calm (stress chance 12%)` |
+| nav_date | `_MARKET` only: date of the newest V3_NAV rows used |
+| committee_nav_usd, committee_return_pct, engines_only_…, hold_…, trend_200d_…, spy_benchmark_… | `_MARKET` only: newest V3_NAV `nav_usd` and `return_since_start_pct` per book |
+| committee_cash_pct | `_MARKET` only: COMMITTEE cash as % of its value |
+| engine_track | `_MARKET` only: newest ENGINE_TRACK 20-day rows, `who live/backtest 20d: corr ±x.xxx n=days` |
+| calibration | `_MARKET` only: newest current CALIBRATION row: usable flag and Brier scores (test, coin flip, base rate) |
+| data_gaps | what is missing and why (on `_MARKET`: also sections that could not be built) |
+| row_count | `_COMPLETE` only: number of rows above it for the date |
+| run_id, created_utc | |
+
 ### DECISIONS (Claude committee, 08:07)
 | Column | Meaning |
 |---|---|
@@ -305,7 +344,7 @@ committee's own question, beating the S&P 500 (your UP = beat), where the CIO to
 | Column | Meaning |
 |---|---|
 | log_id | `date\|step` |
-| date, step | daily, orders, news_reader, postmortem (and other recorded steps) |
+| date, step | daily, orders, news_reader, postmortem, pack (committee evidence pack: OK / PARTIAL = some section missing / FAILED; never changes the daily status) (and other recorded steps) |
 | status | OK, PARTIAL or FAILED |
 | detail | e.g. MARKET_CLOSED (US and/or London holiday); daily publication audit JSON can include the optional `event_calendar` object with check date, freshness, partial coverage, a 14-calendar-day window and source-linked upcoming events. Context only. The weekly postmortem receipt JSON reports current-live cohort rank reversals and CIO stance misses, with original row IDs, outcome dates and counts; no human calls or trading/account amounts. See [post-mortems](WEEKLY_POSTMORTEMS.md). |
 | github_run_url | link to the run (dropped from exports) |

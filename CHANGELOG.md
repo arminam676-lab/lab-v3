@@ -1,5 +1,10 @@
 # Change log
 
+## 2026-12-12 — committee evidence pack (COMMITTEE_PACK tab)
+- New code step after fills + NAV writes one row per holding (+ _MARKET, + _COMPLETE) with today's engine
+  views and reasons, price facts, book weights, recent committee orders, receipted news and upcoming events,
+  so the committee reasons over the evidence instead of copying card scores. Code computes, AI reasons.
+  Runs with continue-on-error and logs RUN_LOG_V3 step "pack"; the daily health status does not depend on it.
 ## 2026-12-12 — weekly report and orders can't silently miss a start (plumbing audit)
 - weekly-report.yml: 12 Dec's Saturday timer never fired (started by hand at 11:58 UTC, which worked).
   Added backup timers (10:30, 13:30, 18:30 UTC) and a guard (lab/weekly_guard.py) that skips any part
