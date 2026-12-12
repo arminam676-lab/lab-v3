@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-12 — committee evidence pack (COMMITTEE_PACK tab)
+- New code step after fills + NAV writes one row per holding (+ _MARKET, + _COMPLETE) with today's engine
+  views and reasons, price facts, book weights, recent committee orders, receipted news and upcoming events,
+  so the committee reasons over the evidence instead of copying card scores. Code computes, AI reasons.
+  Runs with continue-on-error and logs RUN_LOG_V3 step "pack"; the daily health status does not depend on it.
+
 ## 2026-12-07 — one-off late-run switch (asked for by Armin)
 - Armin chose to count 7 Dec anyway. New manual-run tick-box late_ok lets today's forecasts be published
   after 08:07 (today's date only). The daily health row still says FAILED: late timestamps, so the day
