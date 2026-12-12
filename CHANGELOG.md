@@ -1,5 +1,13 @@
 # Change log
 
+## 2026-12-12 — quant reason line says how little its AUC check shows (engine audit; Armin to review)
+- The committee kept quoting "quant AUC 0.47" as worse than a coin flip. That number comes from the last 40
+  pre-lock days, i.e. only 2-3 separate 20-day periods, so it cannot be told apart from 0.50. The reason line now
+  says so, and adds a within-day AUC (stocks ranked against each other on the same day — what the cards actually
+  use) next to the pooled one. The tuning AUC is labelled optimistic (the same windows chose the tree count).
+- Display only: same model, same training dates (all before the lock), same scores; version stays 0.2.2.
+  Nothing is learned from holdout days; nothing is chosen from the new number.
+
 ## 2026-12-07 — one-off late-run switch (asked for by Armin)
 - Armin chose to count 7 Dec anyway. New manual-run tick-box late_ok lets today's forecasts be published
   after 08:07 (today's date only). The daily health row still says FAILED: late timestamps, so the day
